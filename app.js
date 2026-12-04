@@ -6,6 +6,7 @@
 // ============================================================
 const STORE_KEY = 'impasto.state.v1';
 const RECIPES_KEY = 'impasto.recipes.v1';
+const INTRO_KEY = 'impasto.intro.seen';
 const TIME_STEPS = [2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20, 24, 30, 36, 42, 48, 60, 72, 84, 96];
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -259,6 +260,22 @@ function seg(key, options, value) {
 // ============================================================
 // Ansicht: Rechner
 // ============================================================
+// Einmaliger Einstieg für neue Nutzer. Der Merker liegt nur auf diesem Gerät.
+function introHtml() {
+  if (load(INTRO_KEY, false)) return '';
+  return `
+    <div class="card" style="margin-top:14px">
+      <div class="info">
+        <div class="info-icon ic-tip">${ICONS.tip}</div>
+        <div>
+          <h3>So funktioniert’s</h3>
+          <p>Stil wählen, Ofen einstellen, Teig und Gare anpassen – das Ergebnis rechnet sich live. Danach oben auf „Backplan“ tippen für die Schritt-für-Schritt-Anleitung mit Uhrzeiten.</p>
+          <div class="tip-apply"><button class="btn small tint" data-action="intro-hide">Verstanden</button></div>
+        </div>
+      </div>
+    </div>`;
+}
+
 function renderRechner() {
   const style = currentStyle();
   const isRect = style.shape === 'rect';
@@ -275,6 +292,7 @@ function renderRechner() {
       <p>Stell deine Pizza ein – Mengen, Hefe, Wassertemperatur und Backplan rechnen sich live.</p>
     </section>
 
+    ${introHtml()}
     <section class="section">
       <div class="section-head"><span class="section-num">1</span><h2 class="section-title">Pizzastil</h2></div>
       <div class="styles" id="styles">
@@ -387,6 +405,7 @@ function renderRechner() {
     </section>
 
     <div id="result-area"></div>
+    <div class="section"><button class="btn block ghost" data-action="reset-all">${ICONS.reset}Alle Einstellungen zurücksetzen</button></div>
     <p class="foot">Impasto · dein Pizzateig-Rechner · alle Angaben sind Richtwerte – vertrau am Ende dem Fingertest.</p>
   `;
   $('#view-rechner').innerHTML = html;
@@ -843,7 +862,7 @@ function renderPlan() {
 
     <div class="card" style="margin-top:12px">
       <div class="cook-toggle">
-        <div><div class="field-label">Koch-Modus<small>Bildschirm bleibt an, während du knetest</small></div></div>
+        <div><div class="field-label">Koch-Modus<small>Bildschirm bleibt an. Timer brauchen die offene App – also nicht wegwischen.</small></div></div>
         <button class="switch ${cookMode ? 'on' : ''}" data-action="cookmode" role="switch" aria-checked="${cookMode}" aria-label="Koch-Modus"></button>
       </div>
     </div>
@@ -936,6 +955,7 @@ function toggleTimer(id, sec) {
   try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume(); } catch (e) { /* */ }
   timers[id] = { end: Date.now() + sec * 1000, total: sec };
   updateTimerButtons();
+  toast('Timer läuft – App bitte offen lassen');
 }
 
 function updateTimerButtons() {
@@ -960,7 +980,9 @@ function updateTimerButtons() {
   });
 }
 
-setInterval(() => {
+// Läuft der Browser im Hintergrund, pausiert iOS die App. Die Endzeit steht fest,
+// deshalb wird beim Zurückkehren sofort geprüft und nachgeholt.
+function checkTimers() {
   let any = false;
   Object.entries(timers).forEach(([id, t]) => {
     any = true;
@@ -971,7 +993,11 @@ setInterval(() => {
     }
   });
   if (any && currentView === 'plan') updateTimerButtons();
-}, 1000);
+}
+setInterval(checkTimers, 1000);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') checkTimers();
+});
 
 async function setCookMode(on) {
   cookMode = on;
@@ -1422,6 +1448,12 @@ document.addEventListener('click', async (e) => {
       break;
     }
     case 'timer': toggleTimer(t.dataset.id, Number(t.dataset.sec)); break;
+    case 'intro-hide': save(INTRO_KEY, true); renderRechner(); break;
+    case 'reset-all': {
+      const ok = await confirmSheet('Alles zurücksetzen?', 'Alle Einstellungen gehen auf den Standard zurück. Gespeicherte Rezepte bleiben erhalten.', 'Zurücksetzen');
+      if (ok) { state = styleDefaults(STYLES[0]); persist(); showView('rechner'); toast('Zurückgesetzt'); }
+      break;
+    }
     case 'save': case 'btn-save': openSaveSheet(); break;
   }
 });

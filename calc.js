@@ -247,6 +247,17 @@ function calculate(input) {
       applyLabel: '66 % Wasser, 2 % Öl, 1 % Zucker'
     });
   }
+  // Ofen deutlich zu kühl für den gewählten Stil (gilt für alle Stile, nicht nur Neapolitaner).
+  if (!isNeapolitanStyle && input.ovenTemp < ideal0 - 20) {
+    const target = Math.round((ideal0 + ideal1) / 20) * 10;
+    result.tips.push({
+      id: 'cooloven',
+      title: 'Ofen eher zu kühl',
+      text: 'Für ' + style.name + ' sind ' + ideal0 + '–' + ideal1 + ' °C ideal. Bei ' + input.ovenTemp + ' °C wird der Boden blass und zäh. Heize höher auf oder backe länger.',
+      apply: { ovenTemp: target },
+      applyLabel: target + ' °C'
+    });
+  }
   if (input.ovenTemp >= 400 && input.sugar > 0) {
     result.tips.push({
       id: 'sugarburn',
