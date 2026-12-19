@@ -24,7 +24,7 @@ const STYLES = [
     id: 'newyork', name: 'New York', tag: 'Foldable',
     desc: 'Große, dünne Scheiben mit knusprig-zähem Boden. Ideal für den normalen Backofen.',
     shape: 'round', density: 0.33, diameter: 35, sizeRange: [28, 45],
-    hydration: 63, hydrationRange: [58, 68], salt: 2.2, oil: 2.5, sugar: 1.5,
+    hydration: 65, hydrationRange: [60, 70], salt: 3, oil: 5, sugar: 1,
     oven: 280, ovenIdeal: [250, 330], total: 72, fridge: 69, method: 'direkt',
     stretch: 'hand',
     note: 'Öl und Zucker sorgen für Bräune und Biss bei Backofen-Temperaturen.'
@@ -50,8 +50,8 @@ const STYLES = [
   {
     id: 'detroit', name: 'Detroit', tag: 'Käserand',
     desc: 'Dicke, fluffige Pan-Pizza mit karamellisiertem Käserand im eckigen Blech.',
-    shape: 'rect', density: 0.46, pan: [25, 35], panRange: [18, 45],
-    hydration: 70, hydrationRange: [65, 78], salt: 2.2, oil: 1.5, sugar: 0,
+    shape: 'rect', density: 0.6, pan: [25, 35], panRange: [18, 45],
+    hydration: 80, hydrationRange: [70, 85], salt: 2.2, oil: 2.3, sugar: 0,
     oven: 260, ovenIdeal: [240, 290], total: 24, fridge: 20, method: 'direkt',
     stretch: 'pan',
     note: 'Käse bis an den Blechrand verteilen – dort entsteht die knusprige Käsekruste.'
@@ -104,7 +104,12 @@ const FLOURS = [
     rating: 5, supermarket: false
   },
   {
-    name: 'Tipo 00 stark', protein: '≈ 13 %', w: 'W 300–330',
+    name: 'Caputo Nuvola (Tipo 0)', protein: '≈ 12,5–13 %', w: 'W 270–290',
+    use: 'Der Luftige fürs Blech und moderne Pizza. Für 65–70 % Hydration und bis ca. 24 h Gare, laut Hersteller auch 48 h kalt plus 24 h warm.',
+    rating: 4, supermarket: false
+  },
+  {
+    name: 'Caputo Cuoco („Chef“, Tipo 00 stark)', protein: '≈ 13 %', w: 'W 300–320',
     use: 'Für lange Gare (24–72 h) und Vorteige (z. B. Caputo Cuoco / „Chef’s Flour“). Verträgt 65–75 % Wasser.',
     rating: 5, supermarket: false
   },

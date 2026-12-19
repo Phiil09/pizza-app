@@ -171,7 +171,8 @@ function calculate(input) {
       result.warnings.push('Der Vorteig-Anteil ist für diese Hydration zu hoch – er wurde auf ' + Math.round(pFlour / flour * 100) + ' % begrenzt.');
     }
     const prefEff = effectiveHours(input.prefHours, 0, input.prefTemp, 0);
-    const mult = method === 'poolish' ? 2.5 : 4;
+    // Biga: Ooni-Rezept (1000 g Mehl, 4 g Frischhefe) entspricht ca. 0,4 % Frischhefe bei 16 h.
+    const mult = method === 'poolish' ? 2.5 : 1.5;
     const prefYeastPct = clamp(freshYeastPct(prefEff) * mult, 0.05, 3) / 100; // auf Vorteig-Mehl
     const prefYeastFresh = pFlour * prefYeastPct;
     // Hefe im Hauptteig nur, falls der Vorteig die Hauptgare nicht allein schafft.
