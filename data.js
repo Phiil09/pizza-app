@@ -5,20 +5,20 @@ const STYLES = [
   {
     id: 'napoletana', name: 'Napoletana', tag: 'Klassiker',
     desc: 'Weich, luftiger Rand (Cornicione), Leopardenflecken. Gebacken in 60–90 Sekunden.',
-    shape: 'round', density: 0.36, diameter: 30, sizeRange: [22, 36],
-    hydration: 62, hydrationRange: [56, 70], salt: 2.8, oil: 0, sugar: 0,
-    oven: 450, ovenIdeal: [420, 500], total: 24, fridge: 18, method: 'direkt',
+    shape: 'round', density: 0.35, diameter: 32, sizeRange: [22, 36],
+    hydration: 63, hydrationRange: [58, 72], salt: 3, oil: 0, sugar: 0,
+    oven: 450, ovenIdeal: [400, 500], total: 48, fridge: 45, method: 'direkt',
     stretch: 'hand',
-    note: 'Nach AVPN-Regeln nur Mehl, Wasser, Salz und Hefe – kein Öl, kein Zucker.'
+    note: 'Nur Mehl, Wasser, Salz und Hefe – kein Öl, kein Zucker. Einsteiger starten bei 60–63 % Wasser, Fortgeschrittene gehen bis 70 %.'
   },
   {
     id: 'canotto', name: 'Contemporanea', tag: 'Canotto',
     desc: 'Moderne Neapolitanerin mit extrem aufgeblähtem, luftigem Rand. Hohe Hydration.',
     shape: 'round', density: 0.38, diameter: 30, sizeRange: [24, 36],
     hydration: 70, hydrationRange: [65, 80], salt: 2.8, oil: 0, sugar: 0,
-    oven: 450, ovenIdeal: [400, 500], total: 48, fridge: 40, method: 'poolish',
+    oven: 450, ovenIdeal: [400, 500], total: 72, fridge: 69, method: 'direkt',
     stretch: 'hand',
-    note: 'Lebt von viel Wasser und einem Vorteig (Poolish oder Biga). Braucht starkes Mehl.'
+    note: 'Viel Wasser (70 %), sehr wenig Hefe und 72 h Kühlschrank-Gare – dann wird der Rand luftig. Braucht starkes Mehl (ca. 13 % Eiweiß). Mit Poolish oder Biga geht es auch.'
   },
   {
     id: 'newyork', name: 'New York', tag: 'Foldable',
@@ -139,6 +139,11 @@ const TROUBLESHOOTING = [
   { q: 'Fingertest – ist der Teig bereit?', a: 'Finger ca. 1 cm in die Kugel drücken. Springt sofort zurück = braucht noch Zeit. Kommt langsam zurück, kleine Delle bleibt = perfekt. Bleibt das Loch = übergangen, schnell backen.' },
   { q: 'Boden blass, Belag schon fertig', a: 'Der Stein/Stahl war nicht heiß genug. Mindestens 45–60 Minuten auf Maximum vorheizen. Im Backofen hilft 2 % Öl und 1 % Zucker oder Honig im Teig.' },
   { q: 'Boden verbrennt, Rand bleibt hell', a: 'Im Pizzaofen ist der Stein zu heiß im Verhältnis zur Flamme. Flamme hoch, Stein etwas abkühlen lassen bzw. Pizza zum Schluss kurz anheben („Doming“).' },
-  { q: 'Pizza bleibt am Schieber kleben', a: 'Schieber mit Grieß bemehlen, Pizza nur kurz belegen und vor dem Einschießen kurz rütteln. Nicht zu viel Soße – feuchter Teig klebt.' },
+  { q: 'Pizza bleibt am Schieber kleben', a: 'Schieber großzügig mit Grieß (Semola) bemehlen und die Pizza nur kurz belegen. Direkt vor dem Einschießen immer den Rütteltest machen: Rutscht sie? Wenn nicht, die Stelle anheben und Grieß daruntergeben. Ein gelochter Schieber lässt überschüssigen Grieß durchfallen, sonst verbrennt er auf dem Stein und schmeckt bitter.' },
+  { q: 'Warmer Belag lässt den Teig kleben', a: 'Belag sollte etwa die Temperatur des Teigs haben. Frisch eingekochte, warme Soße lässt den Teig „schwitzen“ – er klebt dann fest an Arbeitsfläche und Schieber. Soße immer kalt oder Raumtemperatur verwenden und wenig belegen.' },
+  { q: 'Loch im Teig beim Ausziehen', a: 'Kein Drama: Das gerissene Stück einfach überlappen und leicht andrücken – der Teig hält wieder. Zieh die Pizza auf der Arbeitsfläche nicht ganz auf Endgröße aus, die letzten Zentimeter gehen auf dem Schieber leichter.' },
+  { q: 'Große Luftblasen im Teig', a: 'Große Blasen vor dem Belegen mit den Fingern zerdrücken oder aufstechen. Im 400–500 °C heißen Ofen verbrennen sie sofort. Die Luft sanft von innen nach außen in den Rand schieben.' },
+  { q: 'Boden nach dem Backen matschig', a: 'Die Pizza auf ein Abkühlgitter legen statt auf einen Teller – so kann der Dampf unten entweichen. Und mit der Schere schneiden: Der luftige Rand bleibt dabei locker.' },
+  { q: 'Teig zieht beim Kneten zu warm', a: 'Ab etwa 24 °C Teigtemperatur wird das Gluten schwach und der Teig kleisterig. Bei Maschinen mit langer Knetzeit deshalb sehr kaltes Wasser (4–10 °C) nehmen – der Rechner zeigt dir die passende Wassertemperatur.' },
   { q: 'Pizza ist in der Mitte matschig', a: 'Zu viel Soße oder nasser Mozzarella. Mozzarella vorher abtropfen lassen (am besten am Vortag zerzupfen) und Soße dünn verstreichen.' }
 ];

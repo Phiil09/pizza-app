@@ -44,6 +44,7 @@ function styleDefaults(style, keep = {}) {
     ovenId: keep.ovenId ?? 'stone',
     ovenTemp: keep.ovenTemp ?? 280,
     kneading: keep.kneading ?? 'hand',
+    temperHours: keep.temperHours ?? 2,
     prefShare: style.method === 'biga' ? 50 : 30,
     prefHours: 16,
     prefTemp: style.method === 'biga' ? 18 : 20,
@@ -199,7 +200,7 @@ function fieldDef(key) {
     case 'sugar': return { min: 0, max: 5, step: 0.5, unit: '%', dec: 1 };
     case 'waste': return { min: 0, max: 6, step: 1, unit: '%' };
     case 'totalHours': return { steps: TIME_STEPS, unit: '' };
-    case 'fridgeHours': return { min: 0, max: Math.max(0, state.totalHours - 2), step: 1, unit: 'h' };
+    case 'fridgeHours': return { min: 0, max: Math.max(0, state.totalHours - (temperFor() > 0 ? 2 : 1)), step: 1, unit: 'h' };
     case 'roomTemp': return { min: 15, max: 32, step: 1, unit: '°C' };
     case 'fridgeTemp': return { min: 2, max: 10, step: 1, unit: '°C' };
     case 'prefShare': return { min: 10, max: 100, step: 5, unit: '%' };
@@ -377,7 +378,7 @@ function renderRechner() {
             ${rangeField('waste', 'Zugabe für Teigreste', 'was in Schüssel & an Händen hängen bleibt')}
             <div class="field">
               <div class="field-top"><div class="field-label">Kneten</div></div>
-              ${seg('kneading', [{ value: 'hand', label: 'Von Hand' }, { value: 'maschine', label: 'Küchenmaschine' }], state.kneading)}
+              ${seg('kneading', [{ value: 'hand', label: 'Von Hand' }, { value: 'maschine', label: 'Maschine', sub: 'Küchenmaschine' }, { value: 'spirale', label: 'Spiralkneter', sub: 'Ooni, Profi' }], state.kneading)}
             </div>
             <div class="note">${style.note}</div>
           </div>
@@ -390,13 +391,18 @@ function renderRechner() {
       <div class="card">
         ${rangeField('totalHours', 'Gesamte Gehzeit', 'vom Kneten bis zum Backen')}
         ${rangeField('fridgeHours', 'Davon im Kühlschrank', 'kalte Gare = mehr Aroma, leichter verdaulich')}
+        <div class="field" id="temperField">
+          <div class="field-top"><div class="field-label">Vor dem Backen aus dem Kühlschrank<small>Kalt backen ist stabiler, warm lässt sich leichter ziehen</small></div></div>
+          ${seg('temperHours', [{ value: '0', label: 'Direkt kalt', sub: 'sofort backen' }, { value: '2', label: '2 Stunden', sub: 'im Haus' }, { value: '3', label: '3 Stunden', sub: 'im Haus' }], String(state.temperHours))}
+        </div>
         ${rangeField('roomTemp', 'Raumtemperatur', 'deine Küche')}
         <div class="ferment-bar" data-out="fermentBar"></div>
         <div class="ferment-legend">
           ${usesPref ? '<span><i style="background:#d9b56a"></i>Vorteig</span>' : ''}
-          <span><i style="background:#f47a45"></i>Raumtemperatur</span>
-          <span><i style="background:#5a9bd8"></i>Kühlschrank</span>
+          <span><i style="background:#f47a45"></i>Im Haus (Raumtemperatur)</span>
+          <span><i style="background:#5a9bd8"></i>Im Kühlschrank</span>
         </div>
+        <div class="rest-list" data-out="restList"></div>
         <details class="adv">
           <summary>Kühlschrank-Temperatur</summary>
           <div class="adv-body">${rangeField('fridgeTemp', 'Kühlschrank', 'meist 4–6 °C')}</div>
@@ -439,22 +445,74 @@ function refreshDynamic(skipKey) {
       : `Eigene Angabe · passend zur Größe wären ${sugg} g · <button class="link-btn" data-action="ball-auto">Auto</button>`;
   }
 
+  const tf = $('#temperField');
+  if (tf) tf.style.display = state.fridgeHours > 0 ? '' : 'none';
+
   const r = compute();
   renderFermentBar(r);
   renderResult(r);
   persist();
 }
 
+// Wie lange nach dem Kühlschrank im Haus akklimatisiert wird. Blech- und Pfannenpizza
+// brauchen immer mindestens 2 Stunden, weil der Teig erst in die Form muss und dort aufgeht.
+function temperFor() {
+  return currentStyle().shape === 'round' ? Number(state.temperHours) : Math.max(Number(state.temperHours), 2);
+}
+
+const REST_ICONS = {
+  haus: '<svg viewBox="0 0 24 24"><path d="M3.5 11.5 12 4l8.5 7.5"/><path d="M6 10v9.5h12V10"/><path d="M10 19.5v-5h4v5"/></svg>',
+  kalt: '<svg viewBox="0 0 24 24"><path d="M12 3v18M4.5 7.5l15 9M19.5 7.5l-15 9"/><path d="M9.5 4.5 12 6.5l2.5-2M9.5 19.5 12 17.5l2.5 2"/></svg>',
+  ofen: '<svg viewBox="0 0 24 24"><path d="M12 3c1 4 5 5.5 5 10a5 5 0 0 1-10 0c0-2.5 1.5-3.5 2-5 1 1.5 1.5 2 2.5 2C12 7.5 11 6 12 3z"/></svg>'
+};
+
+// Alle Ruhephasen in der richtigen Reihenfolge, jeweils mit Ort (Haus oder Kühlschrank) und Dauer.
+function restPhases(r) {
+  const split = splitRoomTime(r.roomHours, r.fridgeHours, temperFor());
+  const isRound = currentStyle().shape === 'round';
+  const out = [];
+  if (r.pref) {
+    const cold = state.prefTemp <= 8;
+    out.push({ where: cold ? 'kalt' : 'haus', title: (r.pref.type === 'poolish' ? 'Poolish' : 'Biga') + ' reift', sub: cold ? 'im Kühlschrank' : `im Haus bei ${state.prefTemp} °C`, hours: state.prefHours });
+  }
+  if (r.fridgeHours > 0) {
+    if (split.before > 0) {
+      out.push({ where: 'haus', title: split.before <= 1 ? 'Teig entspannen' : 'Stockgare', sub: `im Haus bei ${state.roomTemp} °C, abgedeckt in der Schüssel`, hours: split.before });
+    }
+    out.push({ where: 'kalt', title: isRound ? 'Kugeln im Kühlschrank' : 'Teig im Kühlschrank', sub: `bei ${state.fridgeTemp} °C, luftdicht abgedeckt`, hours: r.fridgeHours });
+    if (split.after > 0) {
+      out.push({ where: 'haus', title: isRound ? 'Akklimatisieren' : 'Im Blech aufgehen', sub: `im Haus bei ${state.roomTemp} °C, abgedeckt`, hours: split.after });
+    } else {
+      out.push({ where: 'ofen', title: 'Kalt backen', sub: 'direkt aus dem Kühlschrank in den Ofen', hours: 0 });
+    }
+  } else {
+    out.push({ where: 'haus', title: 'Stockgare', sub: `im Haus bei ${state.roomTemp} °C, abgedeckt in der Schüssel`, hours: split.before });
+    out.push({ where: 'haus', title: isRound ? 'Teigkugeln gehen' : 'Im Blech aufgehen', sub: `im Haus bei ${state.roomTemp} °C, abgedeckt`, hours: split.after });
+  }
+  return out;
+}
+
+function restListHtml(r) {
+  return restPhases(r).map((p) => `
+    <div class="rest-row">
+      <div class="rest-ic ${p.where}">${REST_ICONS[p.where]}</div>
+      <div class="rest-main"><b>${p.title}</b><span>${p.sub}</span></div>
+      <div class="rest-time">${p.hours > 0 ? hoursText(p.hours) : 'direkt'}</div>
+    </div>`).join('');
+}
+
 function renderFermentBar(r) {
   const bar = $('[data-out="fermentBar"]');
   if (!bar) return;
-  const split = splitRoomTime(r.roomHours, r.fridgeHours);
+  const split = splitRoomTime(r.roomHours, r.fridgeHours, temperFor());
+  const rl = $('[data-out="restList"]');
+  if (rl) rl.innerHTML = restListHtml(r);
   const parts = [];
   if (r.pref) parts.push(['fb-pref', r.pref.hours, (r.pref.type === 'poolish' ? 'Poolish ' : 'Biga ') + hoursText(r.pref.hours)]);
   if (r.fridgeHours > 0) {
     if (split.before > 0) parts.push(['fb-room', split.before, hoursText(split.before)]);
     parts.push(['fb-fridge', r.fridgeHours, 'Kühlschrank ' + hoursText(r.fridgeHours)]);
-    parts.push(['fb-room', split.after, hoursText(split.after)]);
+    if (split.after > 0) parts.push(['fb-room', split.after, hoursText(split.after)]);
   } else {
     parts.push(['fb-room', split.before, 'Stockgare ' + hoursText(split.before)]);
     parts.push(['fb-room', split.after, 'Kugeln ' + hoursText(split.after)]);
@@ -614,8 +672,8 @@ function renderResult(r) {
 }
 
 function waterText(r) {
-  const knead = state.kneading === 'maschine' ? 'Küchenmaschine (erwärmt den Teig stärker)' : 'Kneten von Hand';
-  let t = `Damit der Teig nach dem Kneten ca. ${r.ddt} °C hat – bei ${state.roomTemp} °C Raumtemperatur und ${knead}.`;
+  const knead = state.kneading === 'spirale' ? 'Spiralkneter (erwärmt den Teig am stärksten)' : state.kneading === 'maschine' ? 'Küchenmaschine (erwärmt den Teig stärker)' : 'Kneten von Hand';
+  let t = `Damit der Teig nach dem Kneten ca. ${r.ddt} °C hat – bei ${state.roomTemp} °C Raumtemperatur und ${knead}. Ab etwa 24 °C wird das Gluten schwach.`;
   if (r.waterTemp <= 8) t += ' Also: Wasser direkt aus dem Kühlschrank.';
   else if (r.waterTemp <= 16) t += ' Kühles Leitungswasser.';
   else if (r.waterTemp >= 28) t += ' Lauwarm – aber nie über 40 °C, sonst leidet die Hefe.';
@@ -648,12 +706,13 @@ function buildSteps(r) {
   const H = 3600000, M = 60000;
   const isPan = style.shape !== 'round';
   const bw = effectiveBallWeight();
-  const split = splitRoomTime(r.roomHours, r.fridgeHours);
+  const split = splitRoomTime(r.roomHours, r.fridgeHours, temperFor());
   const yName = YEASTS[state.yeast].name;
   const mixMin = 30;
   const fermentStart = T - state.totalHours * H;
   const mixStart = fermentStart - mixMin * M;
-  const highHydration = state.hydration >= 68;
+  // Stretch & Folds nur, wenn sehr viel Wasser im Teig ist oder von Hand geknetet wird.
+  const highHydration = state.hydration >= 75 || (state.kneading === 'hand' && state.hydration >= 68);
   const steps = [];
   const add = (at, phase, title, body, extra = {}) => steps.push(Object.assign({ at: new Date(at), phase, title, body }, extra));
 
@@ -699,19 +758,28 @@ function buildSteps(r) {
     lines.push(`<b>${grams(r.addWater)} g Wasser</b> (${r.waterTemp} °C) in die Schüssel, <b>${grams(r.starter)} g Anstellgut</b> darin auflösen.`);
     lines.push(`<b>${grams(r.addFlour)} g Mehl</b> dazugeben und grob vermengen.`);
     lines.push(`Nach 2–3 Minuten <b>${grams(r.salt)} g Salz</b> einarbeiten.`);
+  } else if (state.kneading === 'hand') {
+    // Von Hand: Wasser und Hefe zuerst, dann das Mehl in Portionen – so entstehen keine Klumpen.
+    lines.push(`<b>${grams(r.water)} g Wasser</b> (${r.waterTemp} °C) in eine große Schüssel geben und <b>${grams(r.yeast)} g ${yName}</b> darin auflösen${r.yeastSolution ? ` (oder ${grams(r.yeastSolution.take)} g Hefe-Lösung, siehe Rezept)` : ''}.`);
+    lines.push(`Die Hälfte vom Mehl (<b>${grams(r.flour * 0.5)} g</b>) einrühren, bis keine Klumpen mehr da sind. Dann <b>${grams(r.salt)} g Salz</b> und das restliche Mehl (insgesamt <b>${grams(r.flour)} g</b>) portionsweise einarbeiten.`);
   } else {
-    lines.push(`<b>${grams(r.salt)} g Salz</b> in <b>${grams(highHydration && state.kneading === 'maschine' ? r.water * 0.9 : r.water)} g Wasser</b> (${r.waterTemp} °C) auflösen${highHydration && state.kneading === 'maschine' ? ' – die restlichen ' + grams(r.water * 0.1) + ' g Wasser hältst du zurück' : ''}.`);
-    lines.push(`Etwa 10 % vom Mehl einrühren, dann <b>${grams(r.yeast)} g ${yName}</b> darin auflösen${r.yeastSolution ? ` (oder ${grams(r.yeastSolution.take)} g Hefe-Lösung, siehe Rezept)` : ''}.`);
-    lines.push(`Das restliche Mehl (insgesamt <b>${grams(r.flour)} g</b>) nach und nach einarbeiten, bis ein zottiger Teig entsteht.`);
+    // Maschine: Mehl und Hefe vorlegen, das Wasser in Etappen zugeben.
+    lines.push(`<b>${grams(r.flour)} g Mehl</b> und <b>${grams(r.yeast)} g ${yName}</b> in die Schüssel geben${r.yeastSolution ? ` (oder ${grams(r.yeastSolution.take)} g Hefe-Lösung, siehe Rezept)` : ''}. Frischhefe zerbröseln, Trockenhefe einfach untermischen.`);
+    lines.push(`Etwa die Hälfte vom Wasser (<b>${grams(r.water * 0.5)} g</b>, ${r.waterTemp} °C) zugeben und bei <b>niedriger Stufe</b> laufen lassen, bis das Wasser gebunden ist.`);
   }
   if (r.oil > 0) lines.push(`<b>${grams(r.oil)} g Olivenöl</b> erst nach 2–3 Minuten Kneten dazugeben.`);
   if (r.sugar > 0) lines.push(`<b>${grams(r.sugar)} g Zucker oder Honig</b> mit dem Mehl zugeben.`);
-  if (state.kneading === 'maschine') {
-    lines.push(`Knethaken, <b>Stufe 1–2 für 8–10 Minuten</b>, bis der Teig sich vom Schüsselrand löst${highHydration && !r.pref && state.yeast !== 'sauerteig' ? '. Zurückgehaltenes Wasser in kleinen Schlucken einlaufen lassen, sobald der Teig glatt ist (Bassinage)' : ''}.`);
+  const isDirect = !r.pref && state.yeast !== 'sauerteig';
+  if (state.kneading === 'hand') {
+    lines.push(`Teig auf die Arbeitsfläche stürzen und <b>etwa 10 Minuten kneten</b>: dehnen, falten, aufschlagen („Slap & Fold“). ${state.hydration >= 66 ? 'Klebt am Anfang – nicht nachmehlen, sondern mit nassen Händen arbeiten.' : 'Nicht nachmehlen.'}`);
+    lines.push(`Dann <b>15 Minuten</b> abgedeckt im Haus ruhen lassen, damit sich der Kleber entspannt, und anschließend den Fenstertest machen.`);
   } else {
-    lines.push(`Auf der Arbeitsfläche <b>8–10 Minuten kneten</b>, 10 Minuten abgedeckt ruhen lassen, dann nochmal 1–2 Minuten durchkneten. ${highHydration ? 'Klebt am Anfang – nicht nachmehlen, mit nassen Händen arbeiten.' : ''}`);
+    const spiral = state.kneading === 'spirale';
+    if (isDirect) lines.push(`Das restliche Wasser <b>schluckweise</b> zugeben – immer erst, wenn das letzte aufgenommen ist. Gibst du alles auf einmal dazu, entstehen Klumpen oder der Teig wird eine klebrige Pampe. Dabei das Tempo langsam steigern.`);
+    if (isDirect) lines.push(`Wenn alles Wasser drin ist: <b>${grams(r.salt)} g Salz</b> zugeben, Tempo erhöhen und <b>3–4 Minuten</b> weiterkneten.`);
+    lines.push(`Insgesamt <b>${spiral ? '12–15' : '8–12'} Minuten</b>. Der Teig löst sich vom Rand, beginnt zu „schnalzen“ und macht Plopp-Geräusche: Dann ist Luft eingearbeitet. Ziel-Teigtemperatur: <b>${r.ddt} °C</b> – ab ca. 24 °C wird das Gluten schwach.`);
   }
-  lines.push(`Fertig ist er, wenn er glatt ist und sich ein Stück hauchdünn ausziehen lässt, ohne zu reißen (Fenstertest).`);
+  lines.push(`Fertig ist er, wenn er glatt ist und sich ein Stück hauchdünn ausziehen lässt, ohne zu reißen (Fenstertest). ${state.kneading === 'hand' ? 'Dann noch einmal kurz falten und zu einer Kugel auf Spannung ziehen.' : 'Danach auf der Arbeitsfläche kurz „Slap & Fold“ und zu einer Kugel auf Spannung schleifen.'}`);
   add(mixStart, 'Teig', 'Teig kneten', `<ul class="step-list">${lines.map((l) => `<li>${l}</li>`).join('')}</ul>`, { timer: 10, dur: 'ca. 30 min' });
 
   if (highHydration) {
@@ -733,20 +801,24 @@ function buildSteps(r) {
   if (r.fridgeHours > 0) {
     const intoFridge = fermentStart + split.before * H;
     if (split.before > 0) {
-      add(fermentStart + foldOffset, 'Gare', 'Stockgare bei Raumtemperatur', `<p class="step-text">Teig abgedeckt in der Schüssel bei ca. ${state.roomTemp} °C gehen lassen.</p>`, { dur: hoursText(split.before) });
+      const short = split.before <= 1;
+      add(fermentStart + foldOffset, 'Gare', short ? 'Teig entspannen – im Haus' : 'Stockgare – im Haus', `<p class="step-text"><b>Wo?</b> Im Haus bei Raumtemperatur (ca. ${state.roomTemp} °C), abgedeckt in der Schüssel.${short ? ' Kurz ruhen lassen, damit sich der Kleber entspannt und die Hefe anspringt. Danach lässt sich der Teig leichter zu Kugeln formen.' : ''}</p>`, { dur: hoursText(split.before) + ' im Haus' });
     }
-    add(intoFridge, 'Gare', isPan ? 'Portionieren & ab in den Kühlschrank' : 'Kugeln formen & ab in den Kühlschrank', divideText + `<p class="step-text">Dann für <b>${hoursText(r.fridgeHours)}</b> in den Kühlschrank (${state.fridgeTemp} °C).</p>`, { dur: hoursText(r.fridgeHours) + ' kalt' });
-    const out = T - split.after * H;
-    add(out, 'Gare', isPan ? 'Raus aus dem Kühlschrank & ' + shapeName : 'Kugeln aus dem Kühlschrank', isPan
-      ? `<p class="step-text">${style.shape === 'rect' ? 'Blech' : 'Pfanne'} mit 1–2 EL Olivenöl einfetten, Teig hineinlegen und mit geölten Fingern Richtung Rand drücken. Zieht er sich zurück: 15 min ruhen lassen, nochmal. Abgedeckt <b>${hoursText(split.after)}</b> gehen lassen – er soll den Boden locker füllen und sichtbar aufgehen.</p>`
-      : `<p class="step-text">Abgedeckt bei Raumtemperatur akklimatisieren und fertig gehen lassen – <b>${hoursText(split.after)}</b>. Kalter Teig reißt beim Ausziehen! Mach vor dem Backen den Fingertest.</p>`,
-      { dur: hoursText(split.after) });
+    add(intoFridge, 'Gare', isPan ? 'Portionieren & in den Kühlschrank' : 'Kugeln formen & in den Kühlschrank', divideText + `<p class="step-text"><b>Wo?</b> Im Kühlschrank (${state.fridgeTemp} °C), luftdicht abgedeckt, <b>${hoursText(r.fridgeHours)}</b>.</p>`, { dur: hoursText(r.fridgeHours) + ' im Kühlschrank' });
+    if (split.after > 0) {
+      add(T - split.after * H, 'Gare', isPan ? 'Aus dem Kühlschrank – ' + shapeName : 'Aus dem Kühlschrank – im Haus akklimatisieren', isPan
+        ? `<p class="step-text">${style.shape === 'rect' ? 'Blech' : 'Pfanne'} mit 1–2 EL Olivenöl einfetten, Teig hineinlegen und mit geölten Fingern Richtung Rand drücken. Zieht er sich zurück: 15 min ruhen lassen, nochmal. <b>Wo?</b> Im Haus, abgedeckt, <b>${hoursText(split.after)}</b> – er soll den Boden locker füllen und sichtbar aufgehen.</p>`
+        : `<p class="step-text"><b>Wo?</b> Im Haus bei Raumtemperatur, abgedeckt in der Box, <b>${hoursText(split.after)}</b>. Kalter Teig reißt leichter beim Ausziehen. Mach vor dem Backen den Fingertest.</p>`,
+        { dur: hoursText(split.after) + ' im Haus' });
+    } else {
+      add(T - 10 * M, 'Gare', 'Kalt backen – direkt aus dem Kühlschrank', `<p class="step-text">Die Kugeln <b>ohne Wartezeit</b> aus dem Kühlschrank nehmen und sofort verarbeiten. Kalte Teiglinge sind stabiler in der Hand und bekommen im heißen Ofen mehr Leopardenflecken am Rand. Im Grieß wenden und vorsichtig ausziehen.</p>`, {});
+    }
   } else {
-    add(fermentStart + foldOffset, 'Gare', 'Stockgare', `<p class="step-text">Teig abgedeckt in der Schüssel bei ca. ${state.roomTemp} °C gehen lassen.</p>`, { dur: hoursText(split.before) });
+    add(fermentStart + foldOffset, 'Gare', 'Stockgare – im Haus', `<p class="step-text"><b>Wo?</b> Im Haus bei Raumtemperatur (ca. ${state.roomTemp} °C), luftdicht abgedeckt in der Schüssel oder Dose.</p>`, { dur: hoursText(split.before) + ' im Haus' });
     add(T - split.after * H, 'Gare', isPan ? 'Teig ' + shapeName : 'Kugeln formen', isPan
       ? `<p class="step-text">${style.shape === 'rect' ? 'Blech' : 'Pfanne'} mit 1–2 EL Olivenöl einfetten${state.count > 1 ? `, Teig in ${state.count} Stücke à ${grams(bw)} g teilen` : ''}, Teig hineinlegen und mit geölten Fingern zum Rand drücken. Abgedeckt <b>${hoursText(split.after)}</b> gehen lassen.</p>`
-      : divideText + `<p class="step-text">Bei Raumtemperatur <b>${hoursText(split.after)}</b> gehen lassen.</p>`,
-      { dur: hoursText(split.after) });
+      : divideText + `<p class="step-text"><b>Wo?</b> Im Haus bei Raumtemperatur, abgedeckt in der Box, <b>${hoursText(split.after)}</b> gehen lassen.</p>`,
+      { dur: hoursText(split.after) + ' im Haus' });
   }
 
   // ---- Ofen & Belag ----
@@ -757,11 +829,18 @@ function buildSteps(r) {
     <ul class="step-list">
       <li>Tomaten: passierte Tomaten oder San Marzano mit der Hand zerdrücken, mit einer Prise Salz würzen – nicht kochen.</li>
       <li>Mozzarella zupfen und in einem Sieb abtropfen lassen (Fior di Latte ist trockener als Büffel).</li>
-      <li>Basilikum, gutes Olivenöl und ${isPan ? 'Käse für den Rand' : 'Grieß für den Schieber'} bereitstellen.</li>
+      <li>Basilikum, gutes Olivenöl und ${isPan ? 'Käse für den Rand' : 'Grieß (Semola) für Arbeitsfläche und Schieber'} bereitstellen.</li>
+      <li>Alle Zutaten auf <b>Raumtemperatur</b>. Warme Soße lässt den Teig „schwitzen“, dann klebt er fest.</li>
     </ul>`);
   add(T - 5 * M, 'Backen', isPan ? 'Belegen' : 'Ausziehen & belegen', shapingText(style), {});
   const r2 = r.bake;
   add(T, 'Backen', 'Backen!', bakeText(style, r2), { timer: Math.max(1, Math.round(((r2.min + r2.max) / 2) / 60)), timerSec: Math.round((r2.min + r2.max) / 2), dur: bakeRange(r2) });
+  add(T + 2 * M, 'Servieren', 'Abkühlen & schneiden', `
+    <ul class="step-list">
+      <li>Die Pizza auf ein <b>Abkühlgitter</b> legen, nicht auf einen Teller. So kann der Dampf unten entweichen und der Boden wird nicht matschig.</li>
+      <li>Frisches Basilikum kurz zwischen den Händen klatschen – das setzt die Aromen frei – und mit etwas gutem Olivenöl auf die Pizza geben.</li>
+      <li>Mit einer <b>Schere</b> schneiden statt mit dem Pizzaschneider. Der luftige Rand wird nicht zusammengedrückt.</li>
+    </ul>`, {});
 
   steps.sort((a, b) => a.at - b.at);
   steps.forEach((s, i) => { s.id = 's' + i + '-' + s.title.replace(/\W+/g, '').slice(0, 12); });
@@ -790,9 +869,11 @@ function shapingText(style) {
     return `<ul class="step-list"><li>Teig mit geölten Fingern einmal sanft bis in die Ecken nachdrücken – Luftblasen bleiben drin.</li><li>${style.id === 'detroit' ? 'Käse (am besten gewürfelt) bis ganz an den Rand verteilen, Tomatensoße in Streifen <b>oben drauf</b>.' : 'Soße dünn verstreichen, Käse und Belag verteilen.'}</li></ul>`;
   }
   return `<ul class="step-list">
-    <li>Kugel in Grieß oder Mehl legen, mit den Fingerspitzen von der Mitte nach außen flach drücken – <b>1,5–2 cm Rand</b> frei lassen.</li>
-    <li>Über die Handrücken oder mit dem „Slap“ auf ${state.diameter} cm ausziehen. <b>Kein Nudelholz</b> – es drückt die Luft aus dem Rand.</li>
-    <li>Auf den bemehlten Schieber, zügig belegen (weniger ist mehr) und kurz rütteln, ob sie rutscht.</li>
+    <li>Teigball mit reichlich <b>Grieß (Semola)</b> bestäuben. Klebt er noch an der Box, erst mit Grieß lösen – nicht gewaltsam herausziehen, sonst zieht er sich später immer wieder zusammen.</li>
+    <li>Mit den Fingerspitzen Luft von der Mitte nach außen in den Rand schieben – <b>1,5–2 cm Rand</b> frei lassen, den Rand nicht plattdrücken.</li>
+    <li>Über die Handrücken drehen und durch die Schwerkraft auf ${state.diameter} cm dehnen. <b>Kein Nudelholz</b> – es drückt die Luft aus dem Rand. Die letzten Zentimeter gehen leichter auf dem Schieber.</li>
+    <li>Reißt ein Loch, das Stück einfach überlappen und leicht andrücken. Große Luftblasen vor dem Belegen zerdrücken, sonst verbrennen sie.</li>
+    <li>Auf den bemehlten Schieber (am besten gelocht), zügig und sparsam belegen, keine Soße auf den Rand. Vor dem Einschießen immer den <b>Rütteltest</b>: Rutscht die Pizza?</li>
   </ul>`;
 }
 
@@ -800,7 +881,13 @@ function bakeText(style, bake) {
   const t = state.ovenTemp;
   const time = bakeRange(bake);
   if (t >= 380) {
-    return `<p class="step-text">Einschießen und nach ca. 20–30 Sekunden mit dem Drehschieber drehen, dann alle 15–20 Sekunden. Gesamt <b>${time}</b>. Zum Schluss für ein paar Sekunden anheben, damit die Oberseite Farbe bekommt.</p>`;
+    return `<p class="step-text">Einschießen und nach ca. 20–30 Sekunden mit dem Drehschieber drehen, dann alle 15–20 Sekunden. Gesamt <b>${time}</b>. Zum Schluss für ein paar Sekunden anheben, damit die Oberseite Farbe bekommt.</p>
+    <ul class="step-list">
+      <li>Pizza erst wenden, wenn der Boden angebacken und fest ist.</li>
+      <li>Beim Drehen immer genau auf <b>dieselbe Stelle</b> zurücklegen. Auf einer frischen, heißen Stelle verbrennt der Boden.</li>
+      <li>Ist der Stein zu heiß, hilft ein Pizzagitter (Screen) oder kurzes Anheben zur Oberhitze.</li>
+      <li>Zum Herausholen den Drehschieber nehmen, nicht den bemehlten Schieber – sonst brennt der Grieß darauf an und die nächste Pizza klebt.</li>
+    </ul>`;
   }
   if (style.shape !== 'round') {
     return `<p class="step-text">${time} backen, bis der Rand dunkel karamellisiert ist. Mit einem Spatel unter den Boden schauen – goldbraun und knusprig? Dann 2–3 min im Blech ruhen lassen und mit dem Spatel herausheben.</p>`;
@@ -853,6 +940,12 @@ function renderPlan() {
           <div class="lbl">${late ? `Frühester Backtermin: ${dayLabel(earliest)} ${clock(earliest)} – oder kürzere Gare wählen.` : relTime(first)}</div>
         </div>
       </div>
+    </div>
+
+    <div class="card" style="margin-top:12px">
+      <h3 style="margin:0 0 2px;font-size:16px">Wo ruht der Teig?</h3>
+      <p style="margin:0;color:var(--text-2);font-size:13.5px">Alle Ruhephasen der Reihe nach – im Haus oder im Kühlschrank.</p>
+      <div class="rest-list">${restListHtml(r)}</div>
     </div>
 
     <div class="plan-tools">
@@ -1156,8 +1249,19 @@ function renderWissen() {
   } else if (kbTab === 'gare') {
     body = `
       <div class="card kb-text">
+        <h3>Wo ruht der Teig? Drei Wege</h3>
+        <p>Drei erprobte Neapolitaner-Rezepte aus Video-Anleitungen, jeweils mit 1 kg Mehl. Die Hefemenge sinkt, je länger und kälter der Teig ruht.</p>
+        <table class="mini">
+          <tr><th>Weg</th><th>Wo & wie lange</th></tr>
+          <tr><td><b>24 h im Haus</b><br><span style="color:var(--text-3)">63 % Wasser, 0,1 % Frischhefe</span></td><td>18 h Stockgare im Haus, Kugeln formen, 6 h im Haus. Kein Kühlschrank.</td></tr>
+          <tr><td><b>48 h kalt</b><br><span style="color:var(--text-3)">70 % Wasser, 0,25 % Frischhefe</span></td><td>30 min im Haus, Kugeln formen, ca. 46 h Kühlschrank, 2 h im Haus.</td></tr>
+          <tr><td><b>72 h kalt</b><br><span style="color:var(--text-3)">70 % Wasser, 0,15 % Frischhefe</span></td><td>30 min im Haus, 24 h Kühlschrank als ganzer Teig, Kugeln formen, 48 h Kühlschrank, <b>direkt kalt backen</b>.</td></tr>
+        </table>
+        <p style="margin-top:10px">Kalt gebackene Teiglinge sind stabiler in der Hand und bekommen im Ofen mehr Leopardenflecken. Warm gewordene Kugeln (2–3 h im Haus) lassen sich dafür leichter ziehen. Beides funktioniert – im Rechner wählst du es unter „Gare“.</p>
+      </div>
+      <div class="card kb-text">
         <h3>Stockgare & Stückgare</h3>
-        <p><b>Stockgare</b> = der ganze Teig geht am Stück in der Schüssel. <b>Stückgare</b> = nach dem Portionieren gehen die einzelnen Kugeln. Ohne Kühlschrank ist eine Aufteilung von etwa 60 : 40 bewährt.</p>
+        <p><b>Stockgare</b> = der ganze Teig geht am Stück in der Schüssel. <b>Stückgare</b> = nach dem Portionieren gehen die einzelnen Kugeln. Ohne Kühlschrank ist eine Aufteilung von etwa 75 : 25 bewährt, z. B. 18 h Stockgare und 6 h Kugeln.</p>
         <h3>Kalte Gare</h3>
         <p>Im Kühlschrank arbeitet die Hefe kaum, aber Enzyme bauen weiter Stärke zu Zucker ab. Ergebnis: <b>mehr Aroma, bessere Bräunung, leichter verdaulich</b>. 24–72 h sind ideal – danach baut der Teig langsam ab.</p>
         <ul>
@@ -1329,7 +1433,7 @@ function toast(msg) {
 }
 
 function applyStyle(id) {
-  const keep = { count: state.count, yeast: state.yeast, roomTemp: state.roomTemp, fridgeTemp: state.fridgeTemp, ovenId: state.ovenId, ovenTemp: state.ovenTemp, kneading: state.kneading, waste: state.waste, bakeAt: state.bakeAt };
+  const keep = { count: state.count, yeast: state.yeast, roomTemp: state.roomTemp, fridgeTemp: state.fridgeTemp, ovenId: state.ovenId, ovenTemp: state.ovenTemp, kneading: state.kneading, temperHours: state.temperHours, waste: state.waste, bakeAt: state.bakeAt };
   const prevShape = currentStyle().shape;
   if (styleById(id).shape !== prevShape) delete keep.count;
   state = styleDefaults(styleById(id), keep);
@@ -1347,7 +1451,7 @@ document.addEventListener('input', (e) => {
     if (def.steps) v = def.steps[v];
     if (key === 'ballWeight') { state.ballAuto = false; state.ballWeight = v; }
     else state[key] = v;
-    if (key === 'totalHours') state.fridgeHours = Math.min(state.fridgeHours, Math.max(0, v - 2));
+    if (key === 'totalHours') state.fridgeHours = Math.min(state.fridgeHours, fieldDef('fridgeHours').max);
     if (key === 'ovenTemp') {
       if (v >= 380 && (state.ovenId === 'home' || state.ovenId === 'stone')) state.ovenId = v >= 430 ? 'pizza' : 'electric';
       if (v < 350 && (state.ovenId === 'pizza' || state.ovenId === 'electric')) state.ovenId = 'stone';
@@ -1390,7 +1494,12 @@ document.addEventListener('click', async (e) => {
   }
   if (t.dataset.set) {
     const key = t.dataset.set, val = t.dataset.value;
-    state[key] = val;
+    const prevTemper = temperFor();
+    state[key] = key === 'temperHours' ? Number(val) : val;
+    if (key === 'temperHours' && state.fridgeHours > 0) {
+      // Gesamtzeit und Zeit vor dem Kühlschrank bleiben gleich: die gewonnene oder verlorene Zeit geht in den Kühlschrank.
+      state.fridgeHours = Math.max(1, Math.min(fieldDef('fridgeHours').max, state.fridgeHours + prevTemper - temperFor()));
+    }
     if (key === 'yeast' && val === 'sauerteig') state.method = 'direkt';
     if (key === 'method') {
       state.prefShare = val === 'biga' ? 50 : 30;

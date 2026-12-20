@@ -26,15 +26,17 @@ function starterPct(eff) {
 function clamp(v, lo, hi) { return Math.min(hi, Math.max(lo, v)); }
 function round(v, d = 0) { const f = Math.pow(10, d); return Math.round(v * f) / f; }
 
-// Teilt die Raumtemperatur-Zeit auf: vor dem Kühlschrank (Stockgare) und danach (Akklimatisieren + Stückgare).
-function splitRoomTime(roomHours, fridgeHours) {
+// Teilt die Zeit im Haus (Raumtemperatur) auf.
+// Ohne Kühlschrank: Stockgare, dann Kugeln formen und Stückgare (bei 24 h: 18 h + 6 h).
+// Mit Kühlschrank: erst kurz im Haus ruhen (vor dem Kugelformen), dann kalt, und danach
+// "temper" Stunden im Haus akklimatisieren (0 = die kalten Kugeln direkt backen).
+function splitRoomTime(roomHours, fridgeHours, temper = 2) {
   if (fridgeHours <= 0) {
-    // Ohne Kühlschrank: Stockgare, dann Kugeln formen und Stückgare (max. 6 h).
     const balls = clamp(roundHalf(roomHours * 0.4), Math.min(1, roomHours / 2), 6);
     return { before: roomHours - balls, after: balls, ballBeforeFridge: false };
   }
-  const after = clamp(roundHalf(roomHours * 2 / 3), Math.min(2, roomHours), 6);
-  return { before: Math.max(0, roomHours - after), after, ballBeforeFridge: true };
+  const after = Math.min(Math.max(temper, 0), roomHours);
+  return { before: roomHours - after, after, ballBeforeFridge: true };
 }
 function roundHalf(v) { return Math.round(v * 2) / 2; }
 
@@ -219,7 +221,8 @@ function calculate(input) {
 
   // ---------- Temperaturen ----------
   const ddt = targetDoughTemp(input.totalHours, result.fridgeHours);
-  const friction = input.kneading === 'maschine' ? 11 : 3;
+  // Reibungswärme beim Kneten: von Hand ca. 3 °C, Küchenmaschine ca. 11 °C, Spiralkneter (12–15 min) ca. 20 °C.
+  const friction = input.kneading === 'spirale' ? 20 : input.kneading === 'maschine' ? 11 : 3;
   let prefTempForFormula = null;
   if (pref) prefTempForFormula = input.prefTemp;
   if (yeastType === 'sauerteig') prefTempForFormula = Math.max(input.roomTemp, 22);
