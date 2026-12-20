@@ -9,7 +9,7 @@
   <meta name="theme-color" content="#f6efe4" media="(prefers-color-scheme: light)">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Impasto">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
@@ -35,9 +35,9 @@
     </header>
 
     <main id="view-rechner" class="view active" aria-label="Rechner"></main>
-    <main id="view-plan" class="view" aria-label="Backplan"></main>
-    <main id="view-wissen" class="view" aria-label="Wissen"></main>
-    <main id="view-rezepte" class="view" aria-label="Meine Rezepte"></main>
+    <main id="view-plan" class="view" aria-label="Backplan" hidden></main>
+    <main id="view-wissen" class="view" aria-label="Wissen" hidden></main>
+    <main id="view-rezepte" class="view" aria-label="Meine Rezepte" hidden></main>
 
     <nav class="tabbar" aria-label="Navigation">
       <button class="tab active" data-view="rechner">

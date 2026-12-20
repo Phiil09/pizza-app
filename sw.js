@@ -1,11 +1,13 @@
 // Offline-Cache. Antwortet sofort aus dem Cache und lädt im Hintergrund die neueste Version nach.
 // Bei jedem Update die CACHE-Version erhöhen, damit installierte Apps aktualisieren.
-const CACHE = 'impasto-v6';
+const CACHE = 'impasto-v7';
 const ASSETS = ['./', 'index.html', 'style.css', 'data.js', 'calc.js', 'app.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 const FONT_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com'];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+  // cache: 'reload' umgeht den HTTP-Cache des Browsers (GitHub Pages liefert Dateien mit max-age 10 min), damit nie Dateien
+  // verschiedener Versionen zusammen im neuen Cache landen.
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
@@ -24,7 +26,7 @@ self.addEventListener('fetch', (e) => {
   if (!sameOrigin && !isFont) return;
   e.respondWith(
     caches.open(CACHE).then((cache) =>
-      cache.match(e.request).then((cached) => {
+      cache.match(e.request, { ignoreSearch: true }).then((cached) => {
         const net = fetch(e.request)
           .then((res) => { if (res.ok || res.type === 'opaque') cache.put(e.request, res.clone()); return res; })
           .catch(() => cached);

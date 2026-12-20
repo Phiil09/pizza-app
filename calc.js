@@ -18,9 +18,10 @@ function freshYeastPct(eff) {
   return clamp(7 * Math.pow(e, -1.3), 0.01, 3.5);
 }
 
-// Anstellgut (100 % Hydration) in % vom Gesamtmehl.
+// Anstellgut (100 % Hydration) in % vom Gesamtmehl. Quellen: ca. 5–8 % bei 24 h kalt (Gozney, Ooni), bis ca. 13 % bei 36–48 h
+// (Salt Butter Smoke). Wert: 8–12 h im Haus ≈ 8–12 %, 24 h mit Kühlschrank ≈ 12 %, 48–72 h kalt ≈ 6–8 %.
 function starterPct(eff) {
-  return clamp(150 / Math.max(eff, 1), 3, 30);
+  return clamp(100 / Math.max(eff, 1), 5, 25);
 }
 
 function clamp(v, lo, hi) { return Math.min(hi, Math.max(lo, v)); }
@@ -56,7 +57,7 @@ function targetDoughTemp(totalHours, fridgeHours) {
   if (fridgeHours > 0) return 22;
   if (totalHours >= 16) return 21;
   if (totalHours >= 8) return 23;
-  return 26;
+  return 24; // nie über 24 °C, sonst wird das Gluten schwach
 }
 
 // Wassertemperatur über die Bäckerformel: 3 × Teigtemperatur − Raum − Mehl − Reibung.
@@ -68,9 +69,10 @@ function waterTemperature({ ddt, roomTemp, flourTemp, friction, prefermentTemp }
   return clamp(Math.round(w), 2, 35);
 }
 
-// Backzeit in Sekunden für eine Ofentemperatur (lineare Interpolation über Messpunkte).
-// Backzeit in Sekunden je Steintemperatur. Ab 400 °C nach Ooni (750–850 °F: 60–90 s) und den Videos (410–430 °C: 50–90 s);
-// im Haushaltsofen (bis ca. 290 °C) nach Baking Steel (6–8 min bei 230 °C, etwa 4–5 min bei 288 °C mit Grill).
+// Backzeit in Sekunden je Steintemperatur (lineare Interpolation über Messpunkte).
+// Ab 400 °C nach Ooni (750–850 °F: 60–90 s) und den Video-Rezepten (410–430 °C: 50–90 s).
+// Im Haushaltsofen: 230 °C ≈ 12 min, 250 °C ≈ 9,5 min, 280 °C ≈ 6,5 min. Mit Grill am Ende geht es etwas schneller
+// (Baking Steel: etwa 4–5 min bei 288 °C).
 const BAKE_ROUND = [[220, 780], [250, 570], [280, 400], [300, 320], [350, 170], [400, 85], [430, 75], [450, 70], [480, 62], [500, 55]];
 const BAKE_PAN = [[200, 1320], [230, 1020], [250, 870], [280, 720], [300, 660], [350, 560]];
 function bakeSeconds(temp, shape) {
@@ -163,7 +165,8 @@ function calculate(input) {
   if (method === 'direkt') {
     flour = doughTotal / (1 + h + s + o + su + yeastPctFresh * yeastFactor);
   } else {
-    flour = doughTotal / (1 + h + s + o + su); // Vorteig-Hefe ist vernachlässigbar klein, wird unten korrigiert
+    // Die Vorteig-Hefe (unter 1 % des Teigs) wird nicht herausgerechnet: das Gesamtgewicht liegt dadurch um höchstens 1 % darüber.
+    flour = doughTotal / (1 + h + s + o + su);
   }
 
   if (method === 'poolish' || method === 'biga') {
@@ -177,7 +180,14 @@ function calculate(input) {
       pFlour = pWater / prefHydration;
       result.warnings.push('Der Vorteig-Anteil ist für diese Hydration zu hoch – er wurde auf ' + Math.round(pFlour / flour * 100) + ' % begrenzt.');
     }
-    const prefEff = effectiveHours(input.prefHours, 0, input.prefTemp, 0);
+    // Kalter Vorteig (unter 8 °C): 1 h im Haus anspringen lassen, den Rest im Kühlschrank (wie im Plan).
+    const prefCold = input.prefTemp <= 8;
+    const prefEff = prefCold
+      ? effectiveHours(1, 0, 21, 0) + effectiveHours(0, Math.max(0, input.prefHours - 1), 21, input.prefTemp)
+      : effectiveHours(input.prefHours, 0, input.prefTemp, 0);
+    if (prefCold && fridgeHours > 0) {
+      result.warnings.push('Kalter Vorteig und Kühlschrank-Gare im Hauptteig zusammen: Die Hefe im Vorteig reicht für beides. Halte die Gesamtzeit lieber kürzer, sonst geht der Teig über.');
+    }
     // Biga: Ooni-Rezept (1000 g Mehl, 4 g Frischhefe) entspricht ca. 0,4 % Frischhefe bei 16 h.
     const mult = method === 'poolish' ? 2.5 : 1.5;
     const prefYeastPct = clamp(freshYeastPct(prefEff) * mult, 0.05, 3) / 100; // auf Vorteig-Mehl
@@ -220,8 +230,8 @@ function calculate(input) {
 
   // Sehr kleine Hefemengen: Hefe-Lösung vorschlagen.
   if (yeastType !== 'sauerteig' && result.yeast < 1 && result.yeast > 0) {
-    const base = yeastType === 'trocken' ? 1 : 1;
-    result.yeastSolution = { dissolve: base, waterG: 100, take: result.yeast / base * 100 };
+    // 1 g Hefe in 100 g Wasser lösen; davon "take" g in den Teig geben.
+    result.yeastSolution = { dissolve: 1, waterG: 100, take: result.yeast * 100 };
   }
 
   // ---------- Temperaturen ----------
@@ -248,24 +258,35 @@ function calculate(input) {
   const [ideal0, ideal1] = style.ovenIdeal;
   const isNeapolitanStyle = style.id === 'napoletana' || style.id === 'canotto';
   if (isNeapolitanStyle && input.ovenTemp < 350) {
-    result.tips.push({
-      id: 'homeoven',
-      title: 'Neapolitaner im Backofen',
-      text: 'Bei ' + input.ovenTemp + ' °C dauert das Backen ' + fmtDuration(bake) + ' – ohne Anpassung wird der Rand blass und trocken. Mehr Wasser, etwas Öl und Zucker gleichen das aus.',
-      apply: { hydration: Math.max(input.hydration, 66), oil: 2, sugar: 1 },
-      applyLabel: '66 % Wasser, 2 % Öl, 1 % Zucker'
-    });
+    // Nur anzeigen, solange die Anpassung noch nicht übernommen ist; der Knopf nennt die tatsächlichen Werte.
+    const adj = { hydration: Math.max(input.hydration, 66), oil: Math.max(input.oil, 2), sugar: Math.max(input.sugar, 1) };
+    const changes = [];
+    if (adj.hydration !== input.hydration) changes.push(adj.hydration + ' % Wasser');
+    if (adj.oil !== input.oil) changes.push(adj.oil + ' % Öl');
+    if (adj.sugar !== input.sugar) changes.push(adj.sugar + ' % Zucker');
+    if (changes.length) {
+      result.tips.push({
+        id: 'homeoven',
+        title: 'Neapolitaner im Backofen',
+        text: 'Bei ' + input.ovenTemp + ' °C dauert das Backen ' + fmtDuration(bake) + ' – ohne Anpassung wird der Rand blass und trocken. Mehr Wasser, etwas Öl und Zucker gleichen das aus.',
+        apply: adj,
+        applyLabel: changes.join(', ')
+      });
+    }
   }
   // Ofen deutlich zu kühl für den gewählten Stil (gilt für alle Stile, nicht nur Neapolitaner).
   if (!isNeapolitanStyle && input.ovenTemp < ideal0 - 20) {
-    const target = Math.round((ideal0 + ideal1) / 20) * 10;
-    result.tips.push({
-      id: 'cooloven',
-      title: 'Ofen eher zu kühl',
-      text: 'Für ' + style.name + ' sind ' + ideal0 + '–' + ideal1 + ' °C ideal. Bei ' + input.ovenTemp + ' °C wird der Boden blass und zäh. Heize höher auf oder backe länger.',
-      apply: { ovenTemp: target },
-      applyLabel: target + ' °C'
-    });
+    let target = Math.round((ideal0 + ideal1) / 20) * 10;
+    if (input.ovenMax) target = Math.min(target, input.ovenMax); // mehr schafft der gewählte Ofen nicht
+    if (target > input.ovenTemp) {
+      result.tips.push({
+        id: 'cooloven',
+        title: 'Ofen eher zu kühl',
+        text: 'Für ' + style.name + ' sind ' + ideal0 + '–' + ideal1 + ' °C ideal. Bei ' + input.ovenTemp + ' °C wird der Boden blass und zäh. Heize höher auf oder backe länger.',
+        apply: { ovenTemp: target },
+        applyLabel: target + ' °C'
+      });
+    }
   }
   if (input.ovenTemp >= 400 && input.sugar > 0) {
     result.tips.push({
@@ -293,6 +314,9 @@ function calculate(input) {
   }
   if (input.roomTemp >= 27 && roomHours >= 10) {
     result.warnings.push('Bei ' + input.roomTemp + ' °C und ' + roomHours + ' h Raumgare wird es knapp – im Sommer lieber einen Teil der Zeit in den Kühlschrank.');
+  }
+  if (yeastType === 'sauerteig' && input.totalHours < 8) {
+    result.warnings.push('Sauerteig braucht Zeit: In unter 8 Stunden geht der Teig kaum auf. Plane mindestens 8 bis 12 Stunden ein oder nimm Hefe.');
   }
   if (result.waterTemp <= 5) {
     result.tips.push({ id: 'icewater', title: 'Eiskaltes Wasser', text: 'Die Rechnung will ' + result.waterTemp + ' °C – nimm Wasser direkt aus dem Kühlschrank, ggf. mit 1–2 Eiswürfeln.' });

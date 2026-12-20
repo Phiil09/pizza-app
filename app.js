@@ -136,6 +136,7 @@ function compute(st = state) {
     hydration: st.hydration, salt: st.salt, oil: st.oil, sugar: st.sugar, waste: st.waste,
     yeast: st.yeast, method: st.method, totalHours: st.totalHours, fridgeHours: st.fridgeHours,
     roomTemp: st.roomTemp, fridgeTemp: st.fridgeTemp, ovenTemp: st.ovenTemp, kneading: st.kneading,
+    ovenMax: (OVENS.find((o) => o.id === st.ovenId) || {}).temp,
     prefShare: st.prefShare, prefHours: st.prefHours, prefTemp: st.prefTemp
   });
 }
@@ -202,10 +203,12 @@ function fieldDef(key) {
     case 'sugar': return { min: 0, max: 5, step: 0.5, unit: '%', dec: 1 };
     case 'waste': return { min: 0, max: 6, step: 1, unit: '%' };
     case 'totalHours': return { steps: TIME_STEPS, unit: '' };
-    case 'fridgeHours': return { min: 0, max: Math.max(0, state.totalHours - (temperFor() > 0 ? 2 : 1)), step: 1, unit: 'h' };
+    // Im Haus bleibt mindestens so viel Zeit übrig, wie vor dem Backen akklimatisiert wird (mindestens 1 h).
+    case 'fridgeHours': return { min: 0, max: Math.max(0, state.totalHours - Math.max(1, temperFor())), step: 1, unit: 'h' };
     case 'roomTemp': return { min: 15, max: 32, step: 1, unit: '°C' };
     case 'fridgeTemp': return { min: 2, max: 10, step: 1, unit: '°C' };
-    case 'prefShare': return { min: 10, max: 100, step: 5, unit: '%' };
+    // Poolish besteht zur Hälfte aus Wasser: Er kann nie mehr Mehl enthalten, als das Gesamtwasser hergibt (Anteil höchstens = Hydration).
+    case 'prefShare': return { min: 10, max: state.method === 'poolish' ? Math.max(10, Math.floor(state.hydration / 5) * 5) : 100, step: 5, unit: '%' };
     case 'prefHours': return { min: 6, max: 48, step: 1, unit: 'h' };
     case 'prefTemp': return { min: 4, max: 26, step: 1, unit: '°C' };
   }
@@ -253,8 +256,10 @@ function rangeField(key, label, sub = '', extra = '') {
     </div>`;
 }
 
+const SEG_LABELS = { yeast: 'Triebmittel', method: 'Methode', kneading: 'Kneten', temperHours: 'Vor dem Backen aus dem Kühlschrank', ballsLate: 'Wann werden die Kugeln geformt', autolyse: 'Autolyse' };
+
 function seg(key, options, value) {
-  return `<div class="seg" role="radiogroup">${options.map((o) => `
+  return `<div class="seg" role="radiogroup" aria-label="${SEG_LABELS[key] || key}">${options.map((o) => `
     <button type="button" role="radio" aria-checked="${o.value === value}" class="${o.value === value ? 'active' : ''}" data-set="${key}" data-value="${o.value}" ${o.disabled ? 'disabled' : ''}>
       ${o.label}${o.sub ? `<small>${o.sub}</small>` : ''}
     </button>`).join('')}</div>`;
@@ -272,7 +277,7 @@ function introHtml() {
         <div class="info-icon ic-tip">${ICONS.tip}</div>
         <div>
           <h3>So funktioniert’s</h3>
-          <p>Stil wählen, Ofen einstellen, Teig und Gare anpassen – das Ergebnis rechnet sich live. Danach oben auf „Backplan“ tippen für die Schritt-für-Schritt-Anleitung mit Uhrzeiten.</p>
+          <p>Stil wählen, Ofen einstellen, Teig und Gare anpassen – das Ergebnis rechnet sich live. Danach unten auf „Backplan“ tippen für die Schritt-für-Schritt-Anleitung mit Uhrzeiten.</p>
           <div class="tip-apply"><button class="btn small tint" data-action="intro-hide">Verstanden</button></div>
         </div>
       </div>
@@ -314,7 +319,7 @@ function renderRechner() {
       <div class="card">
         <div class="ovens">
           ${OVENS.map((o) => `
-            <button class="oven ${o.id === state.ovenId ? 'active' : ''}" data-oven="${o.id}">
+            <button class="oven ${o.id === state.ovenId ? 'active' : ''}" data-oven="${o.id}" aria-pressed="${o.id === state.ovenId}">
               <div class="t">${o.name}</div><div class="s">${o.sub}</div><div class="deg">bis ${o.temp} °C</div>
             </button>`).join('')}
         </div>
@@ -398,8 +403,8 @@ function renderRechner() {
         ${rangeField('totalHours', 'Gesamte Gehzeit', 'vom Kneten bis zum Backen')}
         ${rangeField('fridgeHours', 'Davon im Kühlschrank', 'kalte Gare = mehr Aroma, leichter verdaulich')}
         <div class="field" id="temperField">
-          <div class="field-top"><div class="field-label">Vor dem Backen aus dem Kühlschrank<small>Ooni, Gozney und Baking Steel empfehlen 2–5 Stunden im Haus. Manche Video-Rezepte backen direkt kalt.</small></div></div>
-          ${seg('temperHours', [{ value: '0', label: 'Direkt kalt', sub: 'sofort backen' }, { value: '2', label: '2 Stunden', sub: 'im Haus' }, { value: '3', label: '3 Stunden', sub: 'im Haus' }], String(state.temperHours))}
+          <div class="field-top"><div class="field-label">Vor dem Backen aus dem Kühlschrank<small>Ooni, Gozney und Baking Steel empfehlen 2–5 Stunden im Haus. Manche Profis backen direkt kalt (nur Rundpizza).</small></div></div>
+          ${seg('temperHours', [{ value: '0', label: 'Direkt kalt', sub: 'sofort', disabled: style.shape !== 'round' }, { value: '2', label: '2 Std.', sub: 'im Haus' }, { value: '3', label: '3 Std.', sub: 'im Haus' }, { value: '5', label: '5 Std.', sub: 'im Haus' }], String(temperFor()))}
         </div>
         <div class="field" id="ballsField">
           <div class="field-top"><div class="field-label">Wann werden die Kugeln geformt?<small>Bei langer Kaltgare formen manche den Teig erst nach der Hälfte (max. 24 h) zu Kugeln</small></div></div>
@@ -434,6 +439,7 @@ function renderRechner() {
 // Aktualisiert alles, was sich beim Schieben ändert, ohne die Regler neu aufzubauen.
 function refreshDynamic(skipKey) {
   const style = currentStyle();
+  if (state.prefShare > fieldDef('prefShare').max) state.prefShare = fieldDef('prefShare').max;
   // Regler synchronisieren
   $$('input[type=range][data-key]').forEach((el) => {
     const key = el.dataset.key;
@@ -474,6 +480,17 @@ function lateBalls(r) {
 }
 function bulkColdHours(r) {
   return Math.min(24, Math.round(r.fridgeHours / 2));
+}
+
+// Passt die gewählte Ofen-Kachel an die Temperatur an (z. B. nach dem Regler oder einem Tipp).
+function syncOvenId(v) {
+  if (v >= 380 && (state.ovenId === 'home' || state.ovenId === 'stone')) state.ovenId = v >= 430 ? 'pizza' : 'electric';
+  if (v < 350 && (state.ovenId === 'pizza' || state.ovenId === 'electric')) state.ovenId = 'stone';
+  $$('.oven').forEach((o) => {
+    const on = o.dataset.oven === state.ovenId;
+    o.classList.toggle('active', on);
+    o.setAttribute('aria-pressed', on);
+  });
 }
 
 function temperFor() {
@@ -593,8 +610,8 @@ function renderResult(r) {
       <div class="ing-group">
         <div class="ing-group-title">Hauptteig</div>
         ${ingRow(pname, r.pref.flour + r.pref.water + r.pref.yeast, COLORS.starter, 'der komplette, gereifte Vorteig')}
-        ${ingRow('Mehl', r.mainFlour, COLORS.flour)}
-        ${ingRow('Wasser', r.mainWater, COLORS.water, `${r.waterTemp} °C`)}
+        ${r.mainFlour >= 0.5 ? ingRow('Mehl', r.mainFlour, COLORS.flour) : ''}
+        ${r.mainWater >= 0.5 ? ingRow('Wasser', r.mainWater, COLORS.water, `${r.waterTemp} °C`) : ''}
         ${ingRow('Salz', r.salt, COLORS.salt, fmt(state.salt, 1) + ' %')}
         ${r.mainYeast > 0 ? ingRow(yName, r.mainYeast, COLORS.yeast, 'zusätzlich, damit die Hauptgare klappt') : ''}
         ${r.oil > 0 ? ingRow('Olivenöl', r.oil, COLORS.oil, fmt(state.oil, 1) + ' %') : ''}
@@ -619,7 +636,7 @@ function renderResult(r) {
   }
 
   const solution = r.yeastSolution && !r.pref ? `
-    <div class="note" style="margin-top:12px"><b>Keine Feinwaage?</b> Löse 1 g ${yName} in 100 g Wasser (aus der Rezeptmenge) und gib davon <b>${grams(r.yeastSolution.take)} g</b> in den Teig.</div>` : '';
+    <div class="note" style="margin-top:12px"><b>Keine Feinwaage?</b> Löse 1 g ${yName} in 100 g Wasser und gib davon <b>${grams(r.yeastSolution.take)} g</b> in den Teig. Das Wasser daraus zählt zur Wassermenge, gib also entsprechend weniger Wasser zu.</div>` : '';
 
   const rec = r.flourRec;
   const wMid = (rec.w[0] + rec.w[1]) / 2;
@@ -699,7 +716,7 @@ function renderResult(r) {
 
 function waterText(r) {
   const knead = state.kneading === 'spirale' ? 'Spiralkneter (erwärmt den Teig am stärksten)' : state.kneading === 'maschine' ? 'Küchenmaschine (erwärmt den Teig stärker)' : 'Kneten von Hand';
-  let t = `Damit der Teig nach dem Kneten ca. ${r.ddt} °C hat – bei ${state.roomTemp} °C Raumtemperatur und ${knead}. Die Videos nennen etwa 24 °C als Obergrenze, damit das Gluten stark bleibt.`;
+  let t = `Damit der Teig nach dem Kneten ca. ${r.ddt} °C hat – bei ${state.roomTemp} °C Raumtemperatur und ${knead}. Profi-Rezepte nennen etwa 24 °C als Obergrenze, damit das Gluten stark bleibt.`;
   if (r.waterTemp <= 8) t += ' Also: Wasser direkt aus dem Kühlschrank.';
   else if (r.waterTemp <= 16) t += ' Kühles Leitungswasser.';
   else if (r.waterTemp >= 28) t += ' Lauwarm – aber nie über 40 °C, sonst leidet die Hefe.';
@@ -741,6 +758,12 @@ function buildSteps(r) {
   // Stretch & Folds nur, wenn sehr viel Wasser im Teig ist oder von Hand geknetet wird.
   const highHydration = state.hydration >= 75 || (state.kneading === 'hand' && state.hydration >= 68);
   const autoOn = !!state.autolyse && !r.pref && state.yeast !== 'sauerteig';
+  // Bei der Autolyse bleibt ein Teil des Wassers für die Hefe zurück (mindestens so viel, wie die Hefe-Lösung braucht).
+  const holdW = !autoOn ? 0 : r.yeastSolution ? Math.min(r.water * 0.3, Math.max(r.water * 0.1, r.yeastSolution.take)) : r.water * 0.1;
+  // Bei sehr kleinen Hefemengen: Hefe-Lösung statt Feinwaage.
+  const solTxt = r.yeastSolution
+    ? ` Für so wenig Hefe geht auch eine Lösung: 1 g ${yName} in 100 g Wasser auflösen und davon <b>${grams(r.yeastSolution.take)} g</b> nehmen. Das Wasser darin zählt zur Wassermenge, gib also entsprechend weniger Wasser zu.`
+    : '';
   const steps = [];
   const add = (at, phase, title, body, extra = {}) => steps.push(Object.assign({ at: new Date(at), phase, title, body }, extra));
 
@@ -777,64 +800,72 @@ function buildSteps(r) {
   // ---- Teig machen ----
   const lines = [];
   if (r.pref) {
-    const pn = r.pref.type === 'poolish' ? 'Poolish' : 'Biga';
-    lines.push(`<b>${grams(r.mainWater)} g Wasser</b> (${r.waterTemp} °C) in die Schüssel geben, ${r.pref.type === 'biga' ? 'die Biga in kleine Stücke reißen und darin einweichen' : 'den Poolish dazugeben und verrühren'}.`);
+    const isBiga = r.pref.type === 'biga';
+    const prefWhere = isBiga ? 'in der Biga' : 'im Poolish';
+    lines.push(r.mainWater >= 0.5
+      ? `<b>${grams(r.mainWater)} g Wasser</b> (${r.waterTemp} °C) in die Schüssel geben, ${isBiga ? 'die Biga in kleine Stücke reißen und darin einweichen' : 'den Poolish dazugeben und verrühren'}.`
+      : `${isBiga ? 'Die Biga in kleine Stücke reißen' : 'Den Poolish'} in die Schüssel geben – das gesamte Wasser steckt schon darin.`);
     if (r.mainYeast > 0) lines.push(`<b>${grams(r.mainYeast)} g ${yName}</b> darin auflösen.`);
-    lines.push(`<b>${grams(r.mainFlour)} g Mehl</b> nach und nach einarbeiten.`);
-    lines.push(`Nach 2–3 Minuten <b>${grams(r.salt)} g Salz</b> einkneten – erst jetzt, damit es die Hefe im ${pn} nicht bremst.`);
+    if (r.mainFlour >= 0.5) lines.push(`<b>${grams(r.mainFlour)} g Mehl</b> nach und nach einarbeiten.`);
+    lines.push(`Nach 2–3 Minuten <b>${grams(r.salt)} g Salz</b> einkneten – erst jetzt, damit es die Hefe ${prefWhere} nicht bremst.`);
   } else if (state.yeast === 'sauerteig') {
     lines.push(`<b>${grams(r.addWater)} g Wasser</b> (${r.waterTemp} °C) in die Schüssel, <b>${grams(r.starter)} g Anstellgut</b> darin auflösen.`);
     lines.push(`<b>${grams(r.addFlour)} g Mehl</b> dazugeben und grob vermengen.`);
     lines.push(`Nach 2–3 Minuten <b>${grams(r.salt)} g Salz</b> einarbeiten.`);
   } else if (autoOn) {
     // Nach der Autolyse: Hefe im zurückgehaltenen Wasser lösen und einarbeiten, Salz erst danach.
-    const yeastTxt = `<b>${grams(r.yeast)} g ${yName}</b> in den zurückgehaltenen <b>${grams(r.water * 0.1)} g Wasser</b> auflösen${r.yeastSolution ? ` (oder ${grams(r.yeastSolution.take)} g Hefe-Lösung, siehe Rezept)` : ''}`;
+    const yeastTxt = `<b>${grams(r.yeast)} g ${yName}</b> in den zurückgehaltenen <b>${grams(holdW)} g Wasser</b> auflösen`;
     if (state.kneading === 'hand') {
-      lines.push(`${yeastTxt} und in den Autolyse-Teig einarbeiten: drücken, falten, bis die Hefe gleichmäßig verteilt ist.`);
+      lines.push(`${yeastTxt} und in den Autolyse-Teig einarbeiten: drücken, falten, bis die Hefe gleichmäßig verteilt ist.${solTxt}`);
       lines.push(`Erst jetzt <b>${grams(r.salt)} g Salz</b> zugeben und einkneten. Salz bremst die Hefe, deshalb nicht früher.`);
     } else {
-      lines.push(`Den Autolyse-Teig in die Maschine geben. ${yeastTxt} und bei <b>niedriger Stufe</b> einarbeiten.`);
+      lines.push(`Den Autolyse-Teig in die Maschine geben. ${yeastTxt} und bei <b>niedriger Stufe</b> einarbeiten.${solTxt}`);
     }
   } else if (state.kneading === 'hand') {
     // Von Hand: Wasser und Hefe zuerst, dann das Mehl in Portionen – so entstehen keine Klumpen.
-    lines.push(`<b>${grams(r.water)} g Wasser</b> (${r.waterTemp} °C) in eine große Schüssel geben und <b>${grams(r.yeast)} g ${yName}</b> darin auflösen${r.yeastSolution ? ` (oder ${grams(r.yeastSolution.take)} g Hefe-Lösung, siehe Rezept)` : ''}.`);
+    lines.push(`<b>${grams(r.water)} g Wasser</b> (${r.waterTemp} °C) in eine große Schüssel geben und <b>${grams(r.yeast)} g ${yName}</b> darin auflösen.${solTxt}`);
     lines.push(`Die Hälfte vom Mehl (<b>${grams(r.flour * 0.5)} g</b>) einrühren, bis keine Klumpen mehr da sind. Dann <b>${grams(r.salt)} g Salz</b> und das restliche Mehl (insgesamt <b>${grams(r.flour)} g</b>) portionsweise einarbeiten.`);
   } else {
     // Maschine: Mehl und Hefe vorlegen, das Wasser in Etappen zugeben.
-    lines.push(`<b>${grams(r.flour)} g Mehl</b> und <b>${grams(r.yeast)} g ${yName}</b> in die Schüssel geben${r.yeastSolution ? ` (oder ${grams(r.yeastSolution.take)} g Hefe-Lösung, siehe Rezept)` : ''}. Frischhefe zerbröseln, Trockenhefe einfach untermischen.`);
+    lines.push(`<b>${grams(r.flour)} g Mehl</b> und <b>${grams(r.yeast)} g ${yName}</b> in die Schüssel geben. Frischhefe zerbröseln, Trockenhefe einfach untermischen.${solTxt}`);
     lines.push(`Etwa die Hälfte vom Wasser (<b>${grams(r.water * 0.5)} g</b>, ${r.waterTemp} °C) zugeben und bei <b>niedriger Stufe</b> laufen lassen, bis das Wasser gebunden ist.`);
   }
-  if (r.oil > 0) lines.push(`<b>${grams(r.oil)} g Olivenöl</b> erst nach 2–3 Minuten Kneten dazugeben.`);
-  if (r.sugar > 0) lines.push(`<b>${grams(r.sugar)} g Zucker oder Honig</b> mit dem Mehl zugeben.`);
+  // Zucker kommt mit dem Mehl (bei der Autolyse schon in den Autolyse-Schritt), Öl erst, wenn der Teig zusammenhält.
+  if (r.sugar > 0 && !autoOn) lines.push(`<b>${grams(r.sugar)} g Zucker oder Honig</b> mit dem Mehl zugeben.`);
+  const oilLine = r.oil > 0 ? `<b>${grams(r.oil)} g Olivenöl</b> erst jetzt zugeben, wenn der Teig schon zusammenhält, und gut einarbeiten.` : '';
   const isDirect = !r.pref && state.yeast !== 'sauerteig';
   if (state.kneading === 'hand') {
     lines.push(`Teig auf die Arbeitsfläche stürzen und <b>etwa 10 Minuten kneten</b>: dehnen, falten, aufschlagen („Slap & Fold“). ${state.hydration >= 66 ? 'Klebt am Anfang – nicht nachmehlen, sondern mit nassen Händen arbeiten.' : 'Nicht nachmehlen.'}`);
+    if (oilLine) lines.push(`Nach 2–3 Minuten Kneten: ${oilLine}`);
     lines.push(`Dann <b>15 Minuten</b> abgedeckt im Haus ruhen lassen, damit sich der Kleber entspannt, und anschließend den Fenstertest machen.`);
   } else {
     const spiral = state.kneading === 'spirale';
     if (isDirect && !autoOn) lines.push(`Das restliche Wasser <b>schluckweise</b> zugeben – immer erst, wenn das letzte aufgenommen ist. Gibst du alles auf einmal dazu, entstehen Klumpen oder der Teig wird eine klebrige Pampe. Dabei das Tempo langsam steigern.`);
     if (isDirect) lines.push(`${autoOn ? 'Sobald die Hefe verteilt ist' : 'Wenn alles Wasser drin ist'}: <b>${grams(r.salt)} g Salz</b> zugeben, Tempo erhöhen und <b>3–4 Minuten</b> weiterkneten.`);
+    if (oilLine) lines.push(`Danach: ${oilLine}`);
     lines.push(`Insgesamt <b>${spiral ? '12–15' : '8–12'} Minuten</b>. Der Teig löst sich vom Rand, beginnt zu „schnalzen“ und macht Plopp-Geräusche: Dann ist Luft eingearbeitet. Ziel-Teigtemperatur: <b>${r.ddt} °C</b> (nicht über ca. 24 °C).`);
   }
   lines.push(`Fertig ist er, wenn er glatt ist und sich ein Stück hauchdünn ausziehen lässt, ohne zu reißen (Fenstertest). ${state.kneading === 'hand' ? 'Dann noch einmal kurz falten und zu einer Kugel auf Spannung ziehen.' : 'Danach auf der Arbeitsfläche kurz „Slap & Fold“ und zu einer Kugel auf Spannung schleifen.'}`);
   if (autoOn) {
     add(mixStart - 30 * M, 'Teig', 'Autolyse – Mehl und Wasser vorab mischen', `
       <ul class="step-list">
-        <li><b>${grams(r.flour)} g Mehl</b> und etwa 90 % vom Wasser (<b>${grams(r.water * 0.9)} g</b>, ${r.waterTemp} °C) grob mit einem Löffel vermengen, nur bis kein trockenes Mehl mehr zu sehen ist.</li>
+        <li><b>${grams(r.flour)} g Mehl</b>${r.sugar > 0 ? ` mit <b>${grams(r.sugar)} g Zucker oder Honig</b>` : ''} und etwa 90 % vom Wasser (<b>${grams(r.water - holdW)} g</b>, ${r.waterTemp} °C) grob mit einem Löffel vermengen, nur bis kein trockenes Mehl mehr zu sehen ist.</li>
         <li>Trockene Stellen vom Schüsselrand abkratzen, damit sie nicht austrocknen.</li>
         <li><b>Wo?</b> Im Haus bei Raumtemperatur, abgedeckt, <b>30 Minuten</b>. Das Mehl quillt auf und der Kleber baut sich von selbst auf. Das Kneten geht danach leichter.</li>
-        <li>Die restlichen <b>${grams(r.water * 0.1)} g Wasser</b> für die Hefe zurückstellen.</li>
+        <li>Die restlichen <b>${grams(holdW)} g Wasser</b> für die Hefe zurückstellen.</li>
       </ul>`, { dur: '30 min im Haus', timer: 30 });
   }
   add(mixStart, 'Teig', 'Teig kneten', `<ul class="step-list">${lines.map((l) => `<li>${l}</li>`).join('')}</ul>`, { timer: 10, dur: 'ca. 30 min' });
 
-  if (highHydration) {
-    add(fermentStart, 'Teig', 'Stretch & Folds', `<p class="step-text">Bei ${state.hydration} % Wasser baust du Kraft durch Falten statt Kneten auf: Mit nassen Händen eine Seite des Teigs hochziehen und zur Mitte falten, Schüssel drehen, 4× wiederholen. <b>3–4 Runden im Abstand von 20–30 Minuten.</b></p>`, { timer: 30, dur: 'ca. 1,5 h' });
+  // Die Falt-Runden gehören zur Zeit im Haus vor dem Kühlschrank bzw. vor dem Kugelformen. Sie dürfen sie nicht überschneiden:
+  // foldH ist ihr Anteil, der Rest (stockH) ist die ruhige Stockgare.
+  const foldH = highHydration && split.before >= 0.75 ? Math.min(1.5, split.before) : 0;
+  const stockH = split.before - foldH;
+  if (foldH > 0) {
+    add(fermentStart, 'Teig', 'Stretch & Folds – im Haus', `<p class="step-text">Bei ${state.hydration} % Wasser baust du Kraft durch Falten statt Kneten auf: Mit nassen Händen eine Seite des Teigs hochziehen und zur Mitte falten, Schüssel drehen, 4× wiederholen. <b>${foldH >= 1.25 ? '3–4 Runden' : '2 Runden'} im Abstand von 20–30 Minuten.</b> Dazwischen abgedeckt im Haus ruhen lassen.</p>`, { timer: 30, dur: hoursText(foldH) + ' im Haus' });
   }
 
   // ---- Stockgare / Kugeln / Kühlschrank ----
-  // Bei Stretch & Folds beginnt die ruhige Stockgare erst danach – aber nie nach dem nächsten Schritt.
-  const foldOffset = highHydration ? Math.min(1.5, split.before / 2) * H : 0;
   const shapeName = isPan ? (style.shape === 'rect' ? 'ins Blech' : 'in die Pfanne') : 'Kugeln formen';
   const divideText = isPan
     ? `<p class="step-text">${state.count > 1 ? `Teig in <b>${state.count} Stücke à ${grams(bw)} g</b> teilen. ` : ''}Zu einer lockeren Kugel formen und in eine leicht geölte, verschließbare Dose legen.</p>`
@@ -846,9 +877,9 @@ function buildSteps(r) {
 
   if (r.fridgeHours > 0) {
     const intoFridge = fermentStart + split.before * H;
-    if (split.before > 0) {
-      const short = split.before <= 1;
-      add(fermentStart + foldOffset, 'Gare', short ? 'Teig entspannen – im Haus' : 'Stockgare – im Haus', `<p class="step-text"><b>Wo?</b> Im Haus bei Raumtemperatur (ca. ${state.roomTemp} °C), abgedeckt in der Schüssel.${short ? ' Kurz ruhen lassen, damit sich der Kleber entspannt und die Hefe anspringt. Danach lässt sich der Teig leichter zu Kugeln formen.' : ''}</p>`, { dur: hoursText(split.before) + ' im Haus' });
+    if (stockH >= 0.5) {
+      const short = stockH <= 1;
+      add(fermentStart + foldH * H, 'Gare', short ? 'Teig entspannen – im Haus' : 'Stockgare – im Haus', `<p class="step-text"><b>Wo?</b> Im Haus bei Raumtemperatur (ca. ${state.roomTemp} °C), abgedeckt in der Schüssel.${short ? ' Kurz ruhen lassen, damit sich der Kleber entspannt und die Hefe anspringt. Danach lässt sich der Teig leichter zu Kugeln formen.' : ''}</p>`, { dur: hoursText(stockH) + ' im Haus' });
     }
     if (lateBalls(r)) {
       // Variante: erst der ganze Teig kalt (höchstens 24 h), dann Kugeln formen und weiter kalt stellen.
@@ -864,10 +895,12 @@ function buildSteps(r) {
         : `<p class="step-text"><b>Wo?</b> Im Haus bei Raumtemperatur, abgedeckt in der Box, <b>${hoursText(split.after)}</b>. Kalter Teig reißt leichter beim Ausziehen, 2–5 Stunden im Haus sind üblich. Mach vor dem Backen den Fingertest.</p>`,
         { dur: hoursText(split.after) + ' im Haus' });
     } else {
-      add(T - 10 * M, 'Gare', 'Kalt backen – direkt aus dem Kühlschrank', `<p class="step-text">Die Kugeln <b>ohne Wartezeit</b> aus dem Kühlschrank nehmen und sofort verarbeiten, wie in manchen Video-Rezepten. Kalter Teig ist fester und springt beim Ausziehen eher zurück. Ooni, Gozney und Baking Steel empfehlen deshalb 2–5 Stunden im Haus. Reißt der Teig oder zieht er sich zusammen: 15–20 Minuten abgedeckt ruhen lassen.</p>`, {});
+      add(T - 10 * M, 'Gare', 'Kalt backen – direkt aus dem Kühlschrank', `<p class="step-text">Die Kugeln <b>ohne Wartezeit</b> aus dem Kühlschrank nehmen und sofort verarbeiten, wie es manche Profis machen. Kalter Teig ist fester und springt beim Ausziehen eher zurück. Ooni, Gozney und Baking Steel empfehlen deshalb 2–5 Stunden im Haus. Reißt der Teig oder zieht er sich zusammen: 15–20 Minuten abgedeckt ruhen lassen.</p>`, {});
     }
   } else {
-    add(fermentStart + foldOffset, 'Gare', 'Stockgare – im Haus', `<p class="step-text"><b>Wo?</b> Im Haus bei Raumtemperatur (ca. ${state.roomTemp} °C), luftdicht abgedeckt in der Schüssel oder Dose.</p>`, { dur: hoursText(split.before) + ' im Haus' });
+    if (stockH >= 0.5) {
+      add(fermentStart + foldH * H, 'Gare', 'Stockgare – im Haus', `<p class="step-text"><b>Wo?</b> Im Haus bei Raumtemperatur (ca. ${state.roomTemp} °C), luftdicht abgedeckt in der Schüssel oder Dose.</p>`, { dur: hoursText(stockH) + ' im Haus' });
+    }
     add(T - split.after * H, 'Gare', isPan ? 'Teig ' + shapeName : 'Kugeln formen', isPan
       ? `<p class="step-text">${style.shape === 'rect' ? 'Blech' : 'Pfanne'} mit 1–2 EL Olivenöl einfetten${state.count > 1 ? `, Teig in ${state.count} Stücke à ${grams(bw)} g teilen` : ''}, Teig hineinlegen und mit geölten Fingern zum Rand drücken. Abgedeckt <b>${hoursText(split.after)}</b> gehen lassen.</p>`
       : divideText + `<p class="step-text"><b>Wo?</b> Im Haus bei Raumtemperatur, abgedeckt in der Box, <b>${hoursText(split.after)}</b> gehen lassen.</p>`,
@@ -896,7 +929,13 @@ function buildSteps(r) {
     </ul>`, {});
 
   steps.sort((a, b) => a.at - b.at);
-  steps.forEach((s, i) => { s.id = 's' + i + '-' + s.title.replace(/\W+/g, '').slice(0, 12); });
+  // Die ID hängt nur am Titel (nicht an der Reihenfolge), damit Häkchen erhalten bleiben, wenn Optionen Schritte verschieben.
+  const usedIds = {};
+  steps.forEach((s) => {
+    const base = 's-' + s.title.replace(/\W+/g, '').slice(0, 24);
+    usedIds[base] = (usedIds[base] || 0) + 1;
+    s.id = usedIds[base] > 1 ? base + '-' + usedIds[base] : base;
+  });
   return steps;
 }
 
@@ -936,7 +975,7 @@ function bakeText(style, bake) {
   if (t >= 380) {
     return `<p class="step-text">Einschießen und nach ca. 20–30 Sekunden mit dem Drehschieber drehen, dann alle 15–20 Sekunden. Gesamt <b>${time}</b>. Zum Schluss für ein paar Sekunden anheben, damit die Oberseite Farbe bekommt.</p>
     <ul class="step-list">
-      <li>Pizza erst wenden, wenn der Boden angebacken und fest ist.</li>
+      <li>Pizza erst drehen, wenn der Boden angebacken und fest ist.</li>
       <li>Beim Drehen immer genau auf <b>dieselbe Stelle</b> zurücklegen. Auf einer frischen, heißen Stelle verbrennt der Boden.</li>
       <li>Ist der Stein zu heiß, hilft ein Pizzagitter (Screen) oder kurzes Anheben zur Oberhitze.</li>
       <li>Zum Herausholen den Drehschieber nehmen, nicht den bemehlten Schieber – sonst brennt der Grieß darauf an und die nächste Pizza klebt.</li>
@@ -1024,11 +1063,11 @@ function renderPlan() {
             <div class="step-body">
               <div class="step-head">
                 <div style="flex:1"><div class="step-phase">${s.phase}</div><h4>${s.title}</h4></div>
-                <button class="check" data-action="toggle-done" data-id="${s.id}" aria-label="Erledigt">${ICONS.check}</button>
+                <button class="check" data-action="toggle-done" data-id="${s.id}" aria-label="Schritt erledigt" aria-pressed="${done}">${ICONS.check}</button>
               </div>
               ${s.body}
               ${s.dur ? `<div class="step-dur">${ICONS.clock}${s.dur}</div>` : ''}
-              ${s.timer ? `<div><button class="timer-btn" data-action="timer" data-id="${s.id}" data-sec="${s.timerSec || s.timer * 60}">${ICONS.play}<span>Timer ${s.timerSec ? secondsText(s.timerSec) : s.timer + ' min'}</span></button></div>` : ''}
+              ${s.timer ? `<div><button class="timer-btn" data-action="timer" data-id="${s.id}" data-sec="${s.timerSec || s.timer * 60}">${ICONS.play}<span>Timer ${secondsText(s.timerSec || s.timer * 60)}</span></button></div>` : ''}
             </div>
           </div>`;
         }).join('')}
@@ -1048,7 +1087,8 @@ function relTime(d) {
   return 'in ' + fmt(Math.round(h / 24)) + ' Tagen';
 }
 
-function planKey() { return (state.bakeAt || 'auto') + '|'; }
+// Häkchen gelten für genau einen Backtermin (auf die Minute), auch wenn er automatisch vorgeschlagen wird.
+function planKey() { return bakeAtDate().toISOString().slice(0, 16) + '|'; }
 
 function shoppingHtml(r) {
   const style = currentStyle();
@@ -1111,7 +1151,7 @@ function updateTimerButtons() {
     const sec = Number(btn.dataset.sec);
     if (!t) {
       btn.className = 'timer-btn';
-      btn.innerHTML = ICONS.play + `<span>Timer ${sec < 120 ? secondsText(sec) : Math.round(sec / 60) + ' min'}</span>`;
+      btn.innerHTML = ICONS.play + `<span>Timer ${secondsText(sec)}</span>`;
       return;
     }
     const left = Math.max(0, Math.round((t.end - Date.now()) / 1000));
@@ -1181,14 +1221,34 @@ function stripHtml(h) {
 }
 function icsEscape(s) { return s.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n'); }
 
+// Zeilen länger als 75 Byte werden nach RFC 5545 umgebrochen (Folgezeilen beginnen mit einem Leerzeichen).
+function foldIcsLine(line) {
+  const enc = new TextEncoder();
+  if (enc.encode(line).length <= 75) return line;
+  const out = [];
+  let cur = '';
+  for (const ch of line) {
+    const limit = out.length === 0 ? 75 : 74; // Folgezeilen haben ein Leerzeichen vorweg
+    if (enc.encode(cur + ch).length > limit) { out.push(cur); cur = ''; }
+    cur += ch;
+  }
+  out.push(cur);
+  return out.join('\r\n ');
+}
+
 async function exportIcs() {
   const r = compute();
-  const steps = buildSteps(r);
+  const now = Date.now();
+  // Vergangene Schritte brauchen keinen Kalendereintrag. Die UID bleibt je Backtermin und Schritt gleich,
+  // damit ein erneuter Import den Eintrag aktualisiert statt zu verdoppeln.
+  const steps = buildSteps(r).filter((s) => s.at.getTime() > now);
+  if (!steps.length) { toast('Alle Schritte liegen schon in der Vergangenheit'); return; }
   const style = currentStyle();
   const stamp = icsDate(new Date());
-  const ev = steps.map((s, i) => [
+  const bakeKey = bakeAtDate().toISOString().replace(/\W/g, '');
+  const ev = steps.map((s) => [
     'BEGIN:VEVENT',
-    `UID:impasto-${Date.now()}-${i}@impasto`,
+    `UID:impasto-${bakeKey}-${s.id}@impasto`,
     `DTSTAMP:${stamp}`,
     `DTSTART:${icsDate(s.at)}`,
     `DTEND:${icsDate(new Date(s.at.getTime() + 15 * 60000))}`,
@@ -1196,7 +1256,7 @@ async function exportIcs() {
     `DESCRIPTION:${icsEscape(stripHtml(s.body))}`,
     'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${icsEscape(s.title)}`, 'TRIGGER:PT0M', 'END:VALARM',
     'END:VEVENT'
-  ].join('\r\n'));
+  ].map(foldIcsLine).join('\r\n'));
   const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Impasto//Pizza//DE', 'CALSCALE:GREGORIAN', ...ev, 'END:VCALENDAR'].join('\r\n');
   const name = `pizza-${style.id}.ics`;
   const file = new File([ics], name, { type: 'text/calendar' });
@@ -1297,7 +1357,7 @@ function renderWissen() {
       </div>
       <div class="card kb-text">
         <h3>Sauerteig (Lievito Madre)</h3>
-        <p>Statt Hefe nimmst du aktives Anstellgut (100 % Hydration, 4–8 h vorher aufgefrischt). Für einen Teig am selben Tag ca. <b>15–20 %</b> vom Mehl, für 24–48 h mit Kühlschrank ca. <b>5–15 %</b>. Das Anstellgut zählt zur Mehl- und Wassermenge – das rechnet Impasto automatisch heraus.</p>
+        <p>Statt Hefe nimmst du aktives Anstellgut (100 % Hydration, 4–8 h vorher aufgefrischt). Bei 8–12 h im Haus ca. <b>8–12 %</b> vom Mehl, bei 24–72 h mit Kühlschrank ca. <b>6–12 %</b>. Je länger und kälter die Gare, desto weniger. Das Anstellgut zählt zur Mehl- und Wassermenge – das rechnet Impasto automatisch heraus.</p>
       </div>`;
   } else if (kbTab === 'gare') {
     body = `
@@ -1312,7 +1372,7 @@ function renderWissen() {
           <tr><td><b>44–48 h kalt mit Autolyse</b><br><span style="color:var(--text-3)">ca. 0,3 % Frischhefe</span></td><td>30 min Autolyse im Haus (Mehl + 90 % Wasser), Hefe und Salz einkneten, 15 min ruhen, 24 h ganzer Teig im Kühlschrank, Kugeln formen, 20 h Kühlschrank.</td></tr>
           <tr><td><b>Biga (100 % vom Mehl)</b><br><span style="color:var(--text-3)">68 % Wasser gesamt, 0,3 % + 0,1 % Hefe</span></td><td>Biga: 1 h im Haus, dann 16–48 h Kühlschrank. Hauptteig: kaltes Wasser schluckweise, Salz nach ca. 9 min, 12–16 min kneten, 15 min ruhen, Kugeln, dann 4–5 h im Haus oder bis 48 h Kühlschrank.</td></tr>
         </table>
-        <p style="margin-top:10px">Die Videos backen die Kugeln teils direkt kalt. Unabhängige Quellen (Ooni, Gozney, Baking Steel, Modernist Cuisine) empfehlen dagegen <b>2–5 Stunden im Haus</b>, weil sich warmer Teig leichter ausziehen lässt. Dass kalte Teiglinge besser backen, fand ich nirgends belegt. Im Rechner wählst du es unter „Gare“, die Vorgabe sind 2 Stunden.</p>
+        <p style="margin-top:10px">Manche Profi-Rezepte backen die Kugeln direkt kalt. Ooni, Gozney, Baking Steel und Modernist Cuisine empfehlen dagegen <b>2–5 Stunden im Haus</b>, weil sich warmer Teig leichter ausziehen lässt. Dass kalte Teiglinge besser backen, ist nirgends belegt. Im Rechner wählst du es unter „Gare“, die Vorgabe sind 2 Stunden.</p>
         <p>Zu den Hefemengen: Die Video-Rezepte nehmen etwas mehr Hefe (z. B. 0,25 % bei 48 h kalt) als die unabhängige Fachtabelle (0,10–0,15 %). Der Rechner liegt bewusst dazwischen, weil zu viel Hefe bei langer Gare zu Übergare führt.</p>
       </div>
       <div class="card kb-text">
@@ -1322,7 +1382,7 @@ function renderWissen() {
         <p>Im Kühlschrank arbeitet die Hefe kaum, aber Enzyme bauen weiter Stärke zu Zucker ab. Ergebnis: <b>mehr Aroma, bessere Bräunung, leichter verdaulich</b>. 24–72 h sind ideal – danach baut der Teig langsam ab.</p>
         <ul>
           <li>Kugeln vor dem Kühlschrank formen, in luftdichte Dosen.</li>
-          <li><b>2–3 h</b> vor dem Backen rausnehmen (nach 1 Tag), <b>4–5 h</b> nach 2+ Tagen oder in kalter Küche.</li>
+          <li>Vor dem Backen <b>2–3 h</b> im Haus akklimatisieren lassen, in einer kalten Küche bis zu <b>5 h</b> (Ooni). Im Rechner wählst du „2, 3 oder 5 Std.“ oder „Direkt kalt“.</li>
         </ul>
         <h3>Der Fingertest</h3>
         <p>Finger ca. 1 cm hineindrücken: springt sofort zurück = noch nicht bereit. <b>Langsam zurück, kleine Delle bleibt = perfekt.</b> Loch bleibt = übergangen, sofort backen.</p>
@@ -1331,14 +1391,14 @@ function renderWissen() {
         <h3>Poolish</h3>
         <p>Flüssiger Vorteig aus gleich viel Mehl und Wasser mit wenig Hefe, 12–24 h. Macht den Teig <b>dehnbar und aromatisch</b>, Rand besonders luftig. Typisch 20–50 % vom Mehl.</p>
         <h3>Biga</h3>
-        <p>Fester, krümeliger Vorteig mit ca. 45–50 % Wasser und 1 % Frischhefe, klassisch 16–18 h bei 18 °C. Gibt <b>Kraft und ein komplexes, leicht nussiges Aroma</b>. Typisch 30–100 % vom Mehl.</p>
+        <p>Fester, krümeliger Vorteig mit ca. 45–50 % Wasser und etwa 0,3–0,5 % Frischhefe (vom Biga-Mehl), klassisch 16–18 h bei 18 °C oder 1 h im Haus und dann 16–48 h im Kühlschrank. Gibt <b>Kraft und ein komplexes, leicht nussiges Aroma</b>. Typisch 30–100 % vom Mehl.</p>
       </div>`;
   } else if (kbTab === 'technik') {
     body = `
       <div class="card kb-text">
         <h3>Kneten</h3>
         <ul>
-          <li>Salz im Wasser lösen, Hefe nicht direkt aufs Salz geben.</li>
+          <li>Salz erst nach Hefe und Mehl zugeben (oder nach den ersten Minuten Kneten). Salz bremst die Hefe, deshalb nicht direkt zusammen.</li>
           <li>Von Hand 8–10 min, Maschine Stufe 1–2 für 8–10 min.</li>
           <li><b>Fenstertest:</b> Ein Stück Teig lässt sich so dünn ziehen, dass Licht durchscheint.</li>
           <li>Von Hand ab ca. 68 % Wasser (mit Maschine ab ca. 75 %): weniger kneten, dafür 3–4 Runden <b>Stretch & Folds</b> alle 20–30 min.</li>
@@ -1433,6 +1493,7 @@ function openSaveSheet() {
         <button class="btn primary" value="save" type="submit">Speichern</button>
       </div>
     </form>`;
+  sheet.returnValue = ''; // sonst bleibt der Wert vom letzten Mal stehen, und Esc oder die Zurück-Geste würde ihn wiederverwenden
   sheet.showModal();
   sheet.addEventListener('close', function onClose() {
     sheet.removeEventListener('close', onClose);
@@ -1460,6 +1521,7 @@ function confirmSheet(title, text, okLabel) {
           <button class="btn primary" value="yes" type="submit">${okLabel}</button>
         </div>
       </form>`;
+    sheet.returnValue = ''; // siehe openSaveSheet
     sheet.showModal();
     sheet.addEventListener('close', function c() { sheet.removeEventListener('close', c); resolve(sheet.returnValue === 'yes'); });
   });
@@ -1470,8 +1532,11 @@ function confirmSheet(title, text, okLabel) {
 // ============================================================
 function showView(name) {
   currentView = name;
-  $$('.view').forEach((v) => v.classList.toggle('active', v.id === 'view-' + name));
-  $$('.tab').forEach((t) => t.classList.toggle('active', t.dataset.view === name));
+  $$('.view').forEach((v) => { v.classList.toggle('active', v.id === 'view-' + name); v.hidden = v.id !== 'view-' + name; });
+  $$('.tab').forEach((t) => {
+    t.classList.toggle('active', t.dataset.view === name);
+    if (t.dataset.view === name) t.setAttribute('aria-current', 'page'); else t.removeAttribute('aria-current');
+  });
   const subs = { rechner: 'Pizzateig-Rechner', plan: 'Backplan', wissen: 'Wissen', rezepte: 'Meine Rezepte' };
   $('#topbar-sub').textContent = subs[name];
   if (name === 'rechner') renderRechner();
@@ -1510,11 +1575,7 @@ document.addEventListener('input', (e) => {
     if (key === 'ballWeight') { state.ballAuto = false; state.ballWeight = v; }
     else state[key] = v;
     if (key === 'totalHours') state.fridgeHours = Math.min(state.fridgeHours, fieldDef('fridgeHours').max);
-    if (key === 'ovenTemp') {
-      if (v >= 380 && (state.ovenId === 'home' || state.ovenId === 'stone')) state.ovenId = v >= 430 ? 'pizza' : 'electric';
-      if (v < 350 && (state.ovenId === 'pizza' || state.ovenId === 'electric')) state.ovenId = 'stone';
-      $$('.oven').forEach((o) => o.classList.toggle('active', o.dataset.oven === state.ovenId));
-    }
+    if (key === 'ovenTemp') syncOvenId(v);
     refreshDynamic(key);
   }
   if (el.matches('[data-conv]')) {
@@ -1546,7 +1607,7 @@ document.addEventListener('click', async (e) => {
   if (t.dataset.oven) {
     const o = OVENS.find((x) => x.id === t.dataset.oven);
     state.ovenId = o.id; state.ovenTemp = o.temp;
-    $$('.oven').forEach((x) => x.classList.toggle('active', x === t));
+    $$('.oven').forEach((x) => { x.classList.toggle('active', x === t); x.setAttribute('aria-pressed', x === t); });
     refreshDynamic();
     return;
   }
@@ -1570,7 +1631,9 @@ document.addEventListener('click', async (e) => {
     return;
   }
   if (t.dataset.apply) {
-    Object.assign(state, JSON.parse(t.dataset.apply));
+    const applied = JSON.parse(t.dataset.apply);
+    Object.assign(state, applied);
+    if (applied.ovenTemp) syncOvenId(applied.ovenTemp);
     toast('Übernommen');
     refreshDynamic();
     return;
@@ -1612,6 +1675,7 @@ document.addEventListener('click', async (e) => {
       persist();
       t.closest('.step').classList.toggle('done', !!state.done[k]);
       t.closest('.step').classList.remove('now');
+      t.setAttribute('aria-pressed', !!state.done[k]);
       break;
     }
     case 'timer': toggleTimer(t.dataset.id, Number(t.dataset.sec)); break;
