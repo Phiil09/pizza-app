@@ -69,7 +69,9 @@ function waterTemperature({ ddt, roomTemp, flourTemp, friction, prefermentTemp }
 }
 
 // Backzeit in Sekunden für eine Ofentemperatur (lineare Interpolation über Messpunkte).
-const BAKE_ROUND = [[220, 780], [250, 570], [280, 400], [300, 320], [350, 210], [400, 135], [430, 100], [450, 80], [480, 65], [500, 55]];
+// Backzeit in Sekunden je Steintemperatur. Ab 400 °C nach Ooni (750–850 °F: 60–90 s) und den Videos (410–430 °C: 50–90 s);
+// im Haushaltsofen (bis ca. 290 °C) nach Baking Steel (6–8 min bei 230 °C, etwa 4–5 min bei 288 °C mit Grill).
+const BAKE_ROUND = [[220, 780], [250, 570], [280, 400], [300, 320], [350, 170], [400, 85], [430, 75], [450, 70], [480, 62], [500, 55]];
 const BAKE_PAN = [[200, 1320], [230, 1020], [250, 870], [280, 720], [300, 660], [350, 560]];
 function bakeSeconds(temp, shape) {
   const pts = shape === 'round' ? BAKE_ROUND : BAKE_PAN;
@@ -136,6 +138,9 @@ function calculate(input) {
   const fridgeHours = Math.min(input.fridgeHours, input.totalHours - 1);
   const roomHours = input.totalHours - Math.max(0, fridgeHours);
   const effMain = effectiveHours(roomHours, Math.max(0, fridgeHours), input.roomTemp, fridgeTemp);
+  // Bei Kaltgare liegen die Video-Rezepte (0,25–0,3 % bei 48 h) über der unabhängigen Fachtabelle (0,10–0,15 %).
+  // Zu viel Hefe führt zu Übergare, zu wenig nur zu etwas längerem Gehen – deshalb ca. 20 % weniger als nach den Videos.
+  const coldFactor = fridgeHours > 0 ? 0.8 : 1;
 
   const doughTotal = input.count * input.ballWeight * (1 + (input.waste || 0) / 100);
   const result = {
@@ -149,7 +154,7 @@ function calculate(input) {
   if (yeastType === 'sauerteig') {
     starterP = starterPct(effMain) / 100;
   } else if (method === 'direkt') {
-    yeastPctFresh = freshYeastPct(effMain) / 100;
+    yeastPctFresh = freshYeastPct(effMain) * coldFactor / 100;
   }
 
   // Mehl aus Gesamtteig zurückrechnen. Hefe wird mitgerechnet (Frischhefe-Masse bzw. Trockenhefe-Masse).
@@ -178,7 +183,7 @@ function calculate(input) {
     const prefYeastPct = clamp(freshYeastPct(prefEff) * mult, 0.05, 3) / 100; // auf Vorteig-Mehl
     const prefYeastFresh = pFlour * prefYeastPct;
     // Hefe im Hauptteig nur, falls der Vorteig die Hauptgare nicht allein schafft.
-    const needMain = flour * freshYeastPct(effMain) / 100;
+    const needMain = flour * freshYeastPct(effMain) * coldFactor / 100;
     let mainYeastFresh = Math.max(0, needMain - prefYeastFresh * 3);
     if (mainYeastFresh < 0.1) mainYeastFresh = 0;
     pref = {

@@ -398,7 +398,7 @@ function renderRechner() {
         ${rangeField('totalHours', 'Gesamte Gehzeit', 'vom Kneten bis zum Backen')}
         ${rangeField('fridgeHours', 'Davon im Kühlschrank', 'kalte Gare = mehr Aroma, leichter verdaulich')}
         <div class="field" id="temperField">
-          <div class="field-top"><div class="field-label">Vor dem Backen aus dem Kühlschrank<small>Kalt backen ist stabiler, warm lässt sich leichter ziehen</small></div></div>
+          <div class="field-top"><div class="field-label">Vor dem Backen aus dem Kühlschrank<small>Ooni, Gozney und Baking Steel empfehlen 2–5 Stunden im Haus. Manche Video-Rezepte backen direkt kalt.</small></div></div>
           ${seg('temperHours', [{ value: '0', label: 'Direkt kalt', sub: 'sofort backen' }, { value: '2', label: '2 Stunden', sub: 'im Haus' }, { value: '3', label: '3 Stunden', sub: 'im Haus' }], String(state.temperHours))}
         </div>
         <div class="field" id="ballsField">
@@ -699,7 +699,7 @@ function renderResult(r) {
 
 function waterText(r) {
   const knead = state.kneading === 'spirale' ? 'Spiralkneter (erwärmt den Teig am stärksten)' : state.kneading === 'maschine' ? 'Küchenmaschine (erwärmt den Teig stärker)' : 'Kneten von Hand';
-  let t = `Damit der Teig nach dem Kneten ca. ${r.ddt} °C hat – bei ${state.roomTemp} °C Raumtemperatur und ${knead}. Ab etwa 24 °C wird das Gluten schwach.`;
+  let t = `Damit der Teig nach dem Kneten ca. ${r.ddt} °C hat – bei ${state.roomTemp} °C Raumtemperatur und ${knead}. Die Videos nennen etwa 24 °C als Obergrenze, damit das Gluten stark bleibt.`;
   if (r.waterTemp <= 8) t += ' Also: Wasser direkt aus dem Kühlschrank.';
   else if (r.waterTemp <= 16) t += ' Kühles Leitungswasser.';
   else if (r.waterTemp >= 28) t += ' Lauwarm – aber nie über 40 °C, sonst leidet die Hefe.';
@@ -814,7 +814,7 @@ function buildSteps(r) {
     const spiral = state.kneading === 'spirale';
     if (isDirect && !autoOn) lines.push(`Das restliche Wasser <b>schluckweise</b> zugeben – immer erst, wenn das letzte aufgenommen ist. Gibst du alles auf einmal dazu, entstehen Klumpen oder der Teig wird eine klebrige Pampe. Dabei das Tempo langsam steigern.`);
     if (isDirect) lines.push(`${autoOn ? 'Sobald die Hefe verteilt ist' : 'Wenn alles Wasser drin ist'}: <b>${grams(r.salt)} g Salz</b> zugeben, Tempo erhöhen und <b>3–4 Minuten</b> weiterkneten.`);
-    lines.push(`Insgesamt <b>${spiral ? '12–15' : '8–12'} Minuten</b>. Der Teig löst sich vom Rand, beginnt zu „schnalzen“ und macht Plopp-Geräusche: Dann ist Luft eingearbeitet. Ziel-Teigtemperatur: <b>${r.ddt} °C</b> – ab ca. 24 °C wird das Gluten schwach.`);
+    lines.push(`Insgesamt <b>${spiral ? '12–15' : '8–12'} Minuten</b>. Der Teig löst sich vom Rand, beginnt zu „schnalzen“ und macht Plopp-Geräusche: Dann ist Luft eingearbeitet. Ziel-Teigtemperatur: <b>${r.ddt} °C</b> (nicht über ca. 24 °C).`);
   }
   lines.push(`Fertig ist er, wenn er glatt ist und sich ein Stück hauchdünn ausziehen lässt, ohne zu reißen (Fenstertest). ${state.kneading === 'hand' ? 'Dann noch einmal kurz falten und zu einer Kugel auf Spannung ziehen.' : 'Danach auf der Arbeitsfläche kurz „Slap & Fold“ und zu einer Kugel auf Spannung schleifen.'}`);
   if (autoOn) {
@@ -861,10 +861,10 @@ function buildSteps(r) {
     if (split.after > 0) {
       add(T - split.after * H, 'Gare', isPan ? 'Aus dem Kühlschrank – ' + shapeName : 'Aus dem Kühlschrank – im Haus akklimatisieren', isPan
         ? `<p class="step-text">${style.shape === 'rect' ? 'Blech' : 'Pfanne'} mit 1–2 EL Olivenöl einfetten, Teig hineinlegen und mit geölten Fingern Richtung Rand drücken. Zieht er sich zurück: 15 min ruhen lassen, nochmal. <b>Wo?</b> Im Haus, abgedeckt, <b>${hoursText(split.after)}</b> – er soll den Boden locker füllen und sichtbar aufgehen.</p>`
-        : `<p class="step-text"><b>Wo?</b> Im Haus bei Raumtemperatur, abgedeckt in der Box, <b>${hoursText(split.after)}</b>. Kalter Teig reißt leichter beim Ausziehen. Mach vor dem Backen den Fingertest.</p>`,
+        : `<p class="step-text"><b>Wo?</b> Im Haus bei Raumtemperatur, abgedeckt in der Box, <b>${hoursText(split.after)}</b>. Kalter Teig reißt leichter beim Ausziehen, 2–5 Stunden im Haus sind üblich. Mach vor dem Backen den Fingertest.</p>`,
         { dur: hoursText(split.after) + ' im Haus' });
     } else {
-      add(T - 10 * M, 'Gare', 'Kalt backen – direkt aus dem Kühlschrank', `<p class="step-text">Die Kugeln <b>ohne Wartezeit</b> aus dem Kühlschrank nehmen und sofort verarbeiten. Kalte Teiglinge sind stabiler in der Hand und bekommen im heißen Ofen mehr Leopardenflecken am Rand. Im Grieß wenden und vorsichtig ausziehen.</p>`, {});
+      add(T - 10 * M, 'Gare', 'Kalt backen – direkt aus dem Kühlschrank', `<p class="step-text">Die Kugeln <b>ohne Wartezeit</b> aus dem Kühlschrank nehmen und sofort verarbeiten, wie in manchen Video-Rezepten. Kalter Teig ist fester und springt beim Ausziehen eher zurück. Ooni, Gozney und Baking Steel empfehlen deshalb 2–5 Stunden im Haus. Reißt der Teig oder zieht er sich zusammen: 15–20 Minuten abgedeckt ruhen lassen.</p>`, {});
     }
   } else {
     add(fermentStart + foldOffset, 'Gare', 'Stockgare – im Haus', `<p class="step-text"><b>Wo?</b> Im Haus bei Raumtemperatur (ca. ${state.roomTemp} °C), luftdicht abgedeckt in der Schüssel oder Dose.</p>`, { dur: hoursText(split.before) + ' im Haus' });
@@ -1275,7 +1275,7 @@ function renderWissen() {
     const rows = [[4, 0], [8, 0], [12, 0], [24, 0], [24, 20], [48, 44], [72, 68]].map(([t, f]) => {
       const room = t - f;
       const eff = effectiveHours(room, f, 21, 4);
-      const fresh = freshYeastPct(eff);
+      const fresh = freshYeastPct(eff) * (f > 0 ? 0.8 : 1);
       return `<tr><td>${t} h${f ? ` <span style="color:var(--text-3)">(${f} h kalt)</span>` : ''}</td><td>${fmt(fresh, 2)} %</td><td>${fmt(fresh / 3, 3)} %</td></tr>`;
     }).join('');
     body = `
@@ -1312,7 +1312,8 @@ function renderWissen() {
           <tr><td><b>44–48 h kalt mit Autolyse</b><br><span style="color:var(--text-3)">ca. 0,3 % Frischhefe</span></td><td>30 min Autolyse im Haus (Mehl + 90 % Wasser), Hefe und Salz einkneten, 15 min ruhen, 24 h ganzer Teig im Kühlschrank, Kugeln formen, 20 h Kühlschrank.</td></tr>
           <tr><td><b>Biga (100 % vom Mehl)</b><br><span style="color:var(--text-3)">68 % Wasser gesamt, 0,3 % + 0,1 % Hefe</span></td><td>Biga: 1 h im Haus, dann 16–48 h Kühlschrank. Hauptteig: kaltes Wasser schluckweise, Salz nach ca. 9 min, 12–16 min kneten, 15 min ruhen, Kugeln, dann 4–5 h im Haus oder bis 48 h Kühlschrank.</td></tr>
         </table>
-        <p style="margin-top:10px">Kalt gebackene Teiglinge sind stabiler in der Hand und bekommen im Ofen mehr Leopardenflecken. Warm gewordene Kugeln (2–3 h im Haus) lassen sich dafür leichter ziehen. Beides funktioniert – im Rechner wählst du es unter „Gare“.</p>
+        <p style="margin-top:10px">Die Videos backen die Kugeln teils direkt kalt. Unabhängige Quellen (Ooni, Gozney, Baking Steel, Modernist Cuisine) empfehlen dagegen <b>2–5 Stunden im Haus</b>, weil sich warmer Teig leichter ausziehen lässt. Dass kalte Teiglinge besser backen, fand ich nirgends belegt. Im Rechner wählst du es unter „Gare“, die Vorgabe sind 2 Stunden.</p>
+        <p>Zu den Hefemengen: Die Video-Rezepte nehmen etwas mehr Hefe (z. B. 0,25 % bei 48 h kalt) als die unabhängige Fachtabelle (0,10–0,15 %). Der Rechner liegt bewusst dazwischen, weil zu viel Hefe bei langer Gare zu Übergare führt.</p>
       </div>
       <div class="card kb-text">
         <h3>Stockgare & Stückgare</h3>
@@ -1343,7 +1344,7 @@ function renderWissen() {
           <li>Von Hand ab ca. 68 % Wasser (mit Maschine ab ca. 75 %): weniger kneten, dafür 3–4 Runden <b>Stretch & Folds</b> alle 20–30 min.</li>
           <li>Öl erst nach 2–3 min Kneten dazu – sonst behindert es den Kleber.</li>
           <li><b>Autolyse:</b> Mehl und etwa 90 % des Wassers grob mischen und 30 min im Haus ruhen lassen. Hefe (im Restwasser) und Salz kommen danach. Das Mehl quillt, der Kleber baut sich von selbst auf, und das Kneten wird leichter.</li>
-          <li><b>Teigtemperatur:</b> Beim Kneten entsteht Wärme. Über ca. 24 °C wird das Gluten schwach. Mit langer Knetzeit deshalb kaltes Wasser nehmen.</li>
+          <li><b>Teigtemperatur:</b> Beim Kneten entsteht Wärme. Mehrere Video-Rezepte nennen etwa 24 °C als Obergrenze. Mit langer Knetzeit deshalb kaltes Wasser nehmen.</li>
         </ul>
       </div>
       <div class="card kb-text">

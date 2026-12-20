@@ -144,6 +144,6 @@ const TROUBLESHOOTING = [
   { q: 'Loch im Teig beim Ausziehen', a: 'Kein Drama: Das gerissene Stück einfach überlappen und leicht andrücken – der Teig hält wieder. Zieh die Pizza auf der Arbeitsfläche nicht ganz auf Endgröße aus, die letzten Zentimeter gehen auf dem Schieber leichter.' },
   { q: 'Große Luftblasen im Teig', a: 'Große Blasen vor dem Belegen mit den Fingern zerdrücken oder aufstechen. Im 400–500 °C heißen Ofen verbrennen sie sofort. Die Luft sanft von innen nach außen in den Rand schieben.' },
   { q: 'Boden nach dem Backen matschig', a: 'Die Pizza auf ein Abkühlgitter legen statt auf einen Teller – so kann der Dampf unten entweichen. Und mit der Schere schneiden: Der luftige Rand bleibt dabei locker.' },
-  { q: 'Teig zieht beim Kneten zu warm', a: 'Ab etwa 24 °C Teigtemperatur wird das Gluten schwach und der Teig kleisterig. Bei Maschinen mit langer Knetzeit deshalb sehr kaltes Wasser (4–10 °C) nehmen – der Rechner zeigt dir die passende Wassertemperatur.' },
+  { q: 'Teig zieht beim Kneten zu warm', a: 'Mehrere Video-Rezepte nennen etwa 24 °C als Obergrenze der Teigtemperatur, darüber wird der Teig weich und kleisterig. Bei Maschinen mit langer Knetzeit deshalb sehr kaltes Wasser (4–10 °C) nehmen – der Rechner zeigt dir die passende Wassertemperatur.' },
   { q: 'Pizza ist in der Mitte matschig', a: 'Zu viel Soße oder nasser Mozzarella. Mozzarella vorher abtropfen lassen (am besten am Vortag zerzupfen) und Soße dünn verstreichen.' }
 ];
