@@ -447,6 +447,20 @@ function renderRechner() {
     </section>
 
     <div id="result-area"></div>
+    <div class="section" id="converter-section">
+      <div class="card" id="converter">
+        <div class="info">
+          <div class="info-icon ic-flour">${ICONS.flour}</div>
+          <div style="flex:1;min-width:0">
+            <h3>Mengenumrechner</h3>
+            <p>Du hast nur eine bestimmte Menge Mehl? Dann zeige ich, wie viele Pizzen sich daraus machen lassen.</p>
+          </div>
+        </div>
+        <label class="field-label" for="conv-flour" style="display:block;margin-top:12px">Mehl, das du hast (in Gramm)</label>
+        <input class="text-input" id="conv-flour" type="number" inputmode="numeric" min="50" max="20000" step="10" placeholder="z. B. 600" value="${convFlour || ''}">
+        <div class="conv-out" data-out="convOut" aria-live="polite"></div>
+      </div>
+    </div>
     <div class="section"><button class="btn block ghost" data-action="reset-all">${ICONS.reset}Alle Einstellungen zurücksetzen</button></div>
     <p class="foot">Impasto · dein Pizzateig-Rechner · alle Angaben sind Richtwerte – vertrau am Ende dem Fingertest.<br>Empfehlungen unter den Reglern stammen aus Quellen und Rezepten und sind nicht alle mehrfach belegt.<br><a href="rechtliches.html" class="foot-link">Info & Rechtliches · Datenschutz</a></p>
   `;
@@ -455,6 +469,30 @@ function renderRechner() {
   // aktiven Stil sichtbar scrollen
   const active = $('#styles .style-card.active');
   if (active) active.scrollIntoView({ block: 'nearest', inline: 'center' });
+}
+
+// ---- Mengenumrechner: aus vorhandenem Mehl die Anzahl der Pizzen ableiten ----
+let convFlour = '';
+function updateConverter(r) {
+  const out = $('[data-out="convOut"]');
+  if (!out) return;
+  const F = Number(convFlour);
+  if (!F || F < 50) { out.innerHTML = ''; return; }
+  const perBall = r.flour / state.count; // Mehl pro Teigling (inkl. Reste-Zugabe)
+  const n = Math.floor(F / perBall);
+  const isRound = currentStyle().shape === 'round';
+  const unit = isRound ? 'Pizzen' : (state.count === 1 ? 'Blech' : 'Bleche');
+  if (n < 1) {
+    out.innerHTML = `<p class="step-text">Das reicht noch nicht für eine ${isRound ? 'Pizza' : 'Portion'}: Eine braucht etwa <b>${grams(perBall)} g</b> Mehl. Wähle oben eine kleinere Größe oder ein geringeres Gewicht.</p>`;
+    return;
+  }
+  const used = perBall * n;
+  const left = F - used;
+  const fullW = Math.round((F * (r.doughTotal / r.flour) / n / (1 + (state.waste || 0) / 100)) / 5) * 5; // Teigling-Gewicht, wenn das ganze Mehl aufgebraucht wird
+  out.innerHTML = `
+    <p class="step-text">Mit <b>${grams(F)} g</b> Mehl reicht es für <b>${n} ${n === 1 ? (isRound ? 'Pizza' : 'Blech') : unit}</b> zu je ${grams(effectiveBallWeight())} g Teig. Du brauchst dafür <b>${grams(used)} g</b> Mehl${left >= 5 ? `, ${grams(left)} g bleiben übrig` : ''}.</p>
+    ${n !== state.count ? `<button class="btn small tint" data-action="conv-apply" data-n="${n}">Auf ${n} ${n === 1 ? (isRound ? 'Pizza' : 'Blech') : unit} umstellen</button>` : '<p class="step-text" style="color:var(--text-3)">Das ist schon eingestellt.</p>'}
+    ${isRound && left >= 20 && fullW <= 480 ? `<p class="step-text" style="margin-top:10px">Oder das ganze Mehl verbrauchen: ${n} Pizzen zu je <b>${fullW} g</b> Teig (etwas größer oder dicker).</p><button class="btn small" data-action="conv-full" data-n="${n}" data-w="${fullW}">${n} × ${fullW} g einstellen</button>` : ''}`;
 }
 
 // Aktualisiert alles, was sich beim Schieben ändert, ohne die Regler neu aufzubauen.
@@ -492,6 +530,7 @@ function refreshDynamic(skipKey) {
   const r = compute();
   renderFermentBar(r);
   renderResult(r);
+  updateConverter(r);
   persist();
 }
 
@@ -1939,6 +1978,7 @@ function applyStyle(id) {
 
 document.addEventListener('input', (e) => {
   const el = e.target;
+  if (el && el.id === 'conv-flour') { convFlour = el.value; updateConverter(compute()); return; }
   if (el.matches('input[type=range][data-key]')) {
     const key = el.dataset.key;
     const def = fieldDef(key);
@@ -2047,6 +2087,8 @@ document.addEventListener('click', async (e) => {
     case 'ball-auto': state.ballAuto = true; refreshDynamic(); break;
     case 'goto-plan': showView('plan'); break;
     case 'diary-new': openDiarySheet(); break;
+    case 'conv-full': state.count = Math.min(40, Math.max(1, Number(t.dataset.n))); state.ballAuto = false; state.ballWeight = Number(t.dataset.w); refreshDynamic(); toast('Menge angepasst'); break;
+    case 'conv-apply': state.count = Math.min(40, Math.max(1, Number(t.dataset.n))); refreshDynamic(); toast('Anzahl angepasst'); break;
     case 'backup-export': exportBackup(); break;
     case 'backup-import': { const f = $('#backup-file'); if (f) f.click(); break; }
     case 'diary-rate': {

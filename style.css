@@ -528,3 +528,8 @@ input[type=file].text-input { padding: 10px; font-size: 13px; }
 .sheet-inner .text-input { box-sizing: border-box; width: 100%; max-width: 100%; }
 .sheet-inner > .field-label { display: block; }
 .sheet-inner > .rate { margin-bottom: 4px; }
+
+/* ---------- Mengenumrechner ---------- */
+#converter .text-input { box-sizing: border-box; width: 100%; }
+.conv-out { margin-top: 10px; min-height: 4px; }
+.conv-out .btn { margin-top: 8px; }
