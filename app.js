@@ -459,6 +459,9 @@ function renderRechner() {
         <label class="field-label" for="conv-flour" style="display:block;margin-top:12px">Mehl, das du hast (in Gramm)</label>
         <input class="text-input" id="conv-flour" type="number" inputmode="numeric" min="50" max="20000" step="10" placeholder="z. B. 600" value="${convFlour || ''}">
         <div class="conv-out" data-out="convOut" aria-live="polite"></div>
+        <label class="field-label" for="conv-guests" style="display:block;margin-top:16px">Oder: Wie viele Personen essen mit?</label>
+        <input class="text-input" id="conv-guests" type="number" inputmode="numeric" min="1" max="40" step="1" placeholder="z. B. 4" value="${convGuests || ''}">
+        <div class="conv-out" data-out="guestOut" aria-live="polite"></div>
       </div>
     </div>
     <div class="section"><button class="btn block ghost" data-action="reset-all">${ICONS.reset}Alle Einstellungen zurücksetzen</button></div>
@@ -473,6 +476,7 @@ function renderRechner() {
 
 // ---- Mengenumrechner: aus vorhandenem Mehl die Anzahl der Pizzen ableiten ----
 let convFlour = '';
+let convGuests = '';
 function updateConverter(r) {
   const out = $('[data-out="convOut"]');
   if (!out) return;
@@ -493,6 +497,29 @@ function updateConverter(r) {
     <p class="step-text">Mit <b>${grams(F)} g</b> Mehl reicht es für <b>${n} ${n === 1 ? (isRound ? 'Pizza' : 'Blech') : unit}</b> zu je ${grams(effectiveBallWeight())} g Teig. Du brauchst dafür <b>${grams(used)} g</b> Mehl${left >= 5 ? `, ${grams(left)} g bleiben übrig` : ''}.</p>
     ${n !== state.count ? `<button class="btn small tint" data-action="conv-apply" data-n="${n}">Auf ${n} ${n === 1 ? (isRound ? 'Pizza' : 'Blech') : unit} umstellen</button>` : '<p class="step-text" style="color:var(--text-3)">Das ist schon eingestellt.</p>'}
     ${isRound && left >= 20 && fullW <= 480 ? `<p class="step-text" style="margin-top:10px">Oder das ganze Mehl verbrauchen: ${n} Pizzen zu je <b>${fullW} g</b> Teig (etwas größer oder dicker).</p><button class="btn small" data-action="conv-full" data-n="${n}" data-w="${fullW}">${n} × ${fullW} g einstellen</button>` : ''}`;
+}
+
+// Gäste: wie viele Pizzen (bzw. Bleche) für eine Runde? Faustregel: 1 Pizza pro Person, bei großem Hunger 1,5.
+function updateGuests() {
+  const out = $('[data-out="guestOut"]');
+  if (!out) return;
+  const g = Math.floor(Number(convGuests));
+  if (!g || g < 1) { out.innerHTML = ''; return; }
+  const st = currentStyle();
+  let normal, big, unit1, unitN;
+  if (st.shape === 'round') {
+    const per = st.id === 'lahmacun' ? 2 : 1; // Lahmacun: 2 dünne Fladen pro Person
+    normal = Math.ceil(g * per); big = Math.ceil(g * per * 1.5);
+    unit1 = st.id === 'lahmacun' ? 'Fladen' : 'Pizza'; unitN = st.id === 'lahmacun' ? 'Fladen' : 'Pizzen';
+  } else {
+    normal = Math.max(1, Math.ceil(g / 3)); big = Math.max(1, Math.ceil(g / 2));
+    unit1 = 'Blech'; unitN = 'Bleche';
+  }
+  const lab = (n) => `${n} ${n === 1 ? unit1 : unitN}`;
+  const mk = (n, text) => (n === state.count ? '' : `<button class="btn small tint" data-action="conv-apply" data-n="${n}">${text}</button>`);
+  out.innerHTML = `
+    <p class="step-text">Für <b>${g} ${g === 1 ? 'Person' : 'Personen'}</b>: <b>${lab(normal)}</b> bei normalem Hunger, <b>${lab(big)}</b> bei großem Hunger.</p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">${mk(normal, lab(normal) + ' einstellen')}${mk(big, lab(big) + ' einstellen')}</div>`;
 }
 
 // Aktualisiert alles, was sich beim Schieben ändert, ohne die Regler neu aufzubauen.
@@ -531,6 +558,7 @@ function refreshDynamic(skipKey) {
   renderFermentBar(r);
   renderResult(r);
   updateConverter(r);
+  updateGuests();
   persist();
 }
 
@@ -731,6 +759,7 @@ function renderResult(r) {
 
   $('#result-area').innerHTML = `
     <section class="result" aria-live="polite">
+      <div class="result-art">${styleArt(style.id)}</div>
       <div class="result-eyebrow">Dein Rezept</div>
       <div class="result-title">${state.count} × ${style.name}</div>
       <div class="result-sub">${grams(bw)} g pro ${style.shape === 'round' ? 'Kugel' : 'Teigling'} · ${sizeText} · ${hoursLong(state.totalHours)} Gare</div>
@@ -1979,6 +2008,7 @@ function applyStyle(id) {
 document.addEventListener('input', (e) => {
   const el = e.target;
   if (el && el.id === 'conv-flour') { convFlour = el.value; updateConverter(compute()); return; }
+  if (el && el.id === 'conv-guests') { convGuests = el.value; updateGuests(); return; }
   if (el.matches('input[type=range][data-key]')) {
     const key = el.dataset.key;
     const def = fieldDef(key);
@@ -2135,5 +2165,12 @@ $('#sheet').addEventListener('click', (e) => { if (e.target.id === 'sheet') e.ta
 renderRechner();
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  const hadController = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.register('sw.js').catch(() => {});
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    // Nach einem Update einmal neu laden, damit sofort die neue Version läuft (nicht, wenn gerade ein Dialog offen ist).
+    if (!hadController || reloaded || document.querySelector('dialog[open]')) return;
+    reloaded = true; location.reload();
+  });
 }
