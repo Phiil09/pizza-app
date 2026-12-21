@@ -1165,6 +1165,7 @@ function lahmacunMassHtml() {
       <div class="section-head"><h2 class="section-title">Hackfleischmasse</h2><span class="section-hint">für ${state.count} Lahmacun</span></div>
       <div class="card shopping"><ul>${m.items.map(([a, b]) => `<li><span>${a}</span><span class="amt">${b}</span></li>`).join('')}</ul>
         <p class="step-text" style="margin-top:10px">Pro Fladen kommen etwa <b>2 Esslöffel</b> Masse drauf (ca. ${m.perFlat} g). Die Zubereitung steht im Backplan.</p>
+        <p class="step-text"><b>Geschmack:</b> Das sind die Mengen aus dem Video. Andere Rezepte nehmen weniger Salz (rund die Hälfte, 5–7 g auf 400 g Fleisch) und weniger Chiliflocken (2–3 g). Oregano kommt dort selten vor, Kreuzkümmel dafür öfter. Lamm ist die klassische Fleischwahl, Rind funktioniert genauso. Beim ersten Mal lieber etwas vorsichtiger würzen und eine kleine Probe braten.</p>
       </div>
     </div>`;
 }
