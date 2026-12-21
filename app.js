@@ -6,6 +6,7 @@
 // ============================================================
 const STORE_KEY = 'impasto.state.v1';
 const RECIPES_KEY = 'impasto.recipes.v1';
+const DIARY_KEY = 'impasto.diary.v1';
 const INTRO_KEY = 'impasto.intro.seen';
 const TIME_STEPS = [1.5, 2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20, 24, 30, 36, 42, 48, 60, 72, 84, 96];
 
@@ -1610,6 +1611,153 @@ function renderRezepte() {
     <button class="btn block" style="margin-top:14px" data-action="save">Aktuellen Teig speichern</button>`;
 }
 
+
+// ============================================================
+// Ansicht: Backtagebuch (alles bleibt lokal auf dem Gerät)
+// ============================================================
+let diaryDraft = null;
+
+function diaryDateText(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || '');
+  return m ? `${m[3]}.${m[2]}.${m[1]}` : '';
+}
+function starsText(n) { return '★'.repeat(n) + '☆'.repeat(5 - n); }
+
+function saveDiary(list) {
+  try { localStorage.setItem(DIARY_KEY, JSON.stringify(list)); return true; } catch (e) { return false; }
+}
+
+function renderTagebuch() {
+  const list = load(DIARY_KEY, []);
+  const el = $('#view-tagebuch');
+  const addBtn = `<button class="btn primary block" style="margin-top:14px" data-action="diary-new">${ICONS.plan}Neuer Eintrag</button>`;
+  if (!list.length) {
+    el.innerHTML = `
+      <section class="hero"><h1>Mein <em>Backtagebuch</em></h1><p>Halte fest, wie dein Teig geworden ist.</p></section>
+      <div class="card empty">
+        ${styleArt('napoletana')}
+        <h3>Noch kein Eintrag</h3>
+        <p>Nach dem Backen: Foto, Sterne und kurze Notizen. So wird die nächste Pizza besser. Die Einstellungen aus dem Rechner werden gleich mitgespeichert.</p>
+        ${addBtn}
+      </div>`;
+    return;
+  }
+  const avg = list.filter((e) => e.rating).reduce((a, e, _, arr) => a + e.rating / arr.length, 0);
+  el.innerHTML = `
+    <section class="hero"><h1>Mein <em>Backtagebuch</em></h1><p>${list.length} ${list.length === 1 ? 'Eintrag' : 'Einträge'}${avg ? ` · Ø ${fmt(avg, 1)} von 5 Sternen` : ''}</p></section>
+    ${list.map((e) => {
+      const st = styleById(e.styleId);
+      const s = e.state || {};
+      const sum = s.count ? `${s.count} × ${st.name} · ${s.hydration} % Wasser · ${hoursText(s.totalHours)} Gare · ${s.ovenTemp} °C` : st.name;
+      return `
+      <article class="card diary-entry">
+        ${e.photo ? `<img class="diary-photo" src="${e.photo}" alt="Foto vom Backergebnis">` : ''}
+        <div class="diary-head">
+          <div class="art">${styleArt(st.id)}</div>
+          <div style="flex:1;min-width:0">
+            <h3>${esc(st.name)} · ${diaryDateText(e.date)}</h3>
+            <div class="diary-stars" aria-label="${e.rating} von 5 Sternen">${starsText(e.rating || 0)}</div>
+          </div>
+        </div>
+        <p class="diary-sum">${esc(sum)}</p>
+        ${e.notes ? `<p class="diary-notes">${esc(e.notes).replace(/\n/g, '<br>')}</p>` : ''}
+        ${e.next ? `<p class="diary-next"><b>Nächstes Mal:</b> ${esc(e.next).replace(/\n/g, '<br>')}</p>` : ''}
+        <div class="diary-actions">
+          ${e.state ? `<button class="btn small" data-dload="${e.id}">Nochmal so backen</button>` : ''}
+          <button class="btn small ghost" data-ddel="${e.id}">${ICONS.trash}Löschen</button>
+        </div>
+      </article>`;
+    }).join('')}
+    ${addBtn}`;
+}
+
+function openDiarySheet() {
+  const style = currentStyle();
+  const today = new Date();
+  const iso = today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0') + '-' + String(today.getDate()).padStart(2, '0');
+  diaryDraft = { rating: 0, photo: '' };
+  const sheet = $('#sheet');
+  sheet.innerHTML = `
+    <form class="sheet-inner" method="dialog">
+      <div class="sheet-grab"></div>
+      <h2>Neuer Tagebuch-Eintrag</h2>
+      <p>${state.count} × ${style.name} · ${state.hydration} % Wasser · ${hoursText(state.totalHours)} Gare · ${state.ovenTemp} °C. Diese Einstellungen werden mitgespeichert.</p>
+      <label class="field-label" for="diary-date">Datum</label>
+      <input class="text-input" type="date" id="diary-date" value="${iso}">
+      <div class="field-label" style="margin-top:12px">Wie ist die Pizza geworden?</div>
+      <div class="rate" role="radiogroup" aria-label="Bewertung">
+        ${[1, 2, 3, 4, 5].map((n) => `<button type="button" role="radio" aria-checked="false" class="rate-star" data-action="diary-rate" data-n="${n}" aria-label="${n} von 5 Sternen">★</button>`).join('')}
+      </div>
+      <label class="field-label" for="diary-notes" style="margin-top:12px">Notizen</label>
+      <textarea class="text-input" id="diary-notes" rows="3" maxlength="600" placeholder="Teig, Rand, Boden, Geschmack …"></textarea>
+      <label class="field-label" for="diary-next" style="margin-top:12px">Nächstes Mal ändern</label>
+      <textarea class="text-input" id="diary-next" rows="2" maxlength="300" placeholder="z. B. 1 h länger gehen lassen"></textarea>
+      <div class="field-label" style="margin-top:12px">Foto (optional)</div>
+      <input type="file" id="diary-photo" accept="image/*" class="text-input">
+      <img id="diary-preview" class="diary-photo" alt="" hidden>
+      <div class="sheet-actions">
+        <button class="btn" value="cancel" type="submit">Abbrechen</button>
+        <button class="btn primary" value="save" type="submit">Speichern</button>
+      </div>
+    </form>`;
+  sheet.returnValue = '';
+  sheet.showModal();
+  sheet.addEventListener('close', function onClose() {
+    sheet.removeEventListener('close', onClose);
+    if (sheet.returnValue !== 'save' || !diaryDraft) { diaryDraft = null; return; }
+    const copy = JSON.parse(JSON.stringify(state));
+    copy.done = {}; copy.bakeAt = null;
+    const entry = {
+      id: Date.now().toString(36), created: Date.now(),
+      date: $('#diary-date') ? $('#diary-date').value : iso,
+      styleId: state.styleId, rating: diaryDraft.rating,
+      notes: ($('#diary-notes') ? $('#diary-notes').value : '').trim(),
+      next: ($('#diary-next') ? $('#diary-next').value : '').trim(),
+      photo: diaryDraft.photo, state: copy
+    };
+    const list = load(DIARY_KEY, []);
+    list.unshift(entry);
+    if (!saveDiary(list)) {
+      // Speicher voll: noch einmal ohne Foto versuchen
+      entry.photo = '';
+      if (saveDiary(list)) toast('Gespeichert, aber ohne Foto (Speicher voll)');
+      else toast('Speicher voll – bitte alte Einträge löschen');
+    } else toast('Eintrag gespeichert ♥');
+    diaryDraft = null;
+    if (currentView === 'tagebuch') renderTagebuch();
+  });
+}
+
+// Foto verkleinern (max. 720 px, JPEG), damit viele Einträge in den Gerätespeicher passen.
+function shrinkPhoto(file) {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const max = 720;
+      const k = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      resolve(c.toDataURL('image/jpeg', 0.7));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); resolve(''); };
+    img.src = url;
+  });
+}
+
+document.addEventListener('change', async (e) => {
+  if (e.target && e.target.id === 'diary-photo' && diaryDraft) {
+    const f = e.target.files && e.target.files[0];
+    if (!f) { diaryDraft.photo = ''; return; }
+    diaryDraft.photo = await shrinkPhoto(f);
+    const pv = $('#diary-preview');
+    if (pv && diaryDraft.photo) { pv.src = diaryDraft.photo; pv.hidden = false; }
+    if (!diaryDraft.photo) toast('Das Foto konnte nicht gelesen werden');
+  }
+});
+
 function openSaveSheet() {
   const style = currentStyle();
   const sheet = $('#sheet');
@@ -1669,12 +1817,13 @@ function showView(name) {
     t.classList.toggle('active', t.dataset.view === name);
     if (t.dataset.view === name) t.setAttribute('aria-current', 'page'); else t.removeAttribute('aria-current');
   });
-  const subs = { rechner: 'Pizzateig-Rechner', plan: 'Backplan', wissen: 'Wissen', rezepte: 'Meine Rezepte' };
+  const subs = { rechner: 'Pizzateig-Rechner', plan: 'Backplan', wissen: 'Wissen', rezepte: 'Meine Rezepte', tagebuch: 'Backtagebuch' };
   $('#topbar-sub').textContent = subs[name];
   if (name === 'rechner') renderRechner();
   if (name === 'plan') renderPlan();
   if (name === 'wissen') renderWissen();
   if (name === 'rezepte') renderRezepte();
+  if (name === 'tagebuch') renderTagebuch();
   window.scrollTo({ top: 0 });
 }
 
@@ -1780,6 +1929,20 @@ document.addEventListener('click', async (e) => {
     if (rc) { state = Object.assign(styleDefaults(styleById(rc.state.styleId)), rc.state, { done: {}, bakeAt: null }); persist(); toast('„' + rc.name + '“ geladen'); showView('rechner'); }
     return;
   }
+  if (t.dataset.dload) {
+    const en = load(DIARY_KEY, []).find((x) => x.id === t.dataset.dload);
+    if (en && en.state) { state = Object.assign(styleDefaults(styleById(en.state.styleId)), en.state, { done: {}, bakeAt: null }); persist(); toast('Einstellungen geladen'); showView('rechner'); }
+    return;
+  }
+  if (t.dataset.ddel) {
+    const list = load(DIARY_KEY, []);
+    const en = list.find((x) => x.id === t.dataset.ddel);
+    if (en && await confirmSheet('Eintrag löschen?', 'Der Eintrag vom ' + diaryDateText(en.date) + ' wird von diesem Gerät entfernt.', 'Löschen')) {
+      saveDiary(list.filter((x) => x.id !== en.id));
+      renderTagebuch();
+    }
+    return;
+  }
   if (t.dataset.del) {
     const recipes = load(RECIPES_KEY, []);
     const rc = recipes.find((x) => x.id === t.dataset.del);
@@ -1795,6 +1958,13 @@ document.addEventListener('click', async (e) => {
     case 'count+': state.count = Math.min(40, state.count + 1); refreshDynamic(); break;
     case 'ball-auto': state.ballAuto = true; refreshDynamic(); break;
     case 'goto-plan': showView('plan'); break;
+    case 'diary-new': openDiarySheet(); break;
+    case 'diary-rate': {
+      const n = Number(t.dataset.n);
+      if (diaryDraft) diaryDraft.rating = n;
+      $$('.rate-star').forEach((b) => { const on = Number(b.dataset.n) <= n; b.classList.toggle('on', on); b.setAttribute('aria-checked', Number(b.dataset.n) === n); });
+      break;
+    }
     case 'share': shareText(recipeText(), 'Pizzateig-Rezept'); break;
     case 'share-shopping': {
       const items = $$('.shopping li').map((li) => '• ' + li.children[0].textContent + ': ' + li.children[1].textContent);

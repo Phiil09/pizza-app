@@ -1,6 +1,6 @@
 // Offline-Cache. Antwortet sofort aus dem Cache und lädt im Hintergrund die neueste Version nach.
 // Bei jedem Update die CACHE-Version erhöhen, damit installierte Apps aktualisieren.
-const CACHE = 'impasto-v11';
+const CACHE = 'impasto-v12';
 const ASSETS = ['./', 'index.html', 'style.css', 'fonts.css', 'rechtliches.html', 'DMSans-latin.woff2', 'DMSans-latin-ext.woff2', 'Fraunces-latin.woff2', 'Fraunces-latin-ext.woff2', 'data.js', 'calc.js', 'app.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 const FONT_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com'];
 
