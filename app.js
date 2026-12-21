@@ -7,7 +7,7 @@
 const STORE_KEY = 'impasto.state.v1';
 const RECIPES_KEY = 'impasto.recipes.v1';
 const INTRO_KEY = 'impasto.intro.seen';
-const TIME_STEPS = [2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20, 24, 30, 36, 42, 48, 60, 72, 84, 96];
+const TIME_STEPS = [1.5, 2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20, 24, 30, 36, 42, 48, 60, 72, 84, 96];
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
@@ -493,6 +493,15 @@ function syncOvenId(v) {
   });
 }
 
+// Aufteilung der Zeit im Haus. Lahmacun: Teig geht bis er sich verdoppelt, danach ruhen die Kugeln nur 20 Minuten.
+function splitFor(r) {
+  if (currentStyle().topping === 'lahmacun' && r.fridgeHours <= 0) {
+    const after = Math.min(1 / 3, r.roomHours / 2);
+    return { before: r.roomHours - after, after, ballBeforeFridge: false };
+  }
+  return splitRoomTime(r.roomHours, r.fridgeHours, temperFor());
+}
+
 function temperFor() {
   return currentStyle().shape === 'round' ? Number(state.temperHours) : Math.max(Number(state.temperHours), 2);
 }
@@ -505,7 +514,7 @@ const REST_ICONS = {
 
 // Alle Ruhephasen in der richtigen Reihenfolge, jeweils mit Ort (Haus oder Kühlschrank) und Dauer.
 function restPhases(r) {
-  const split = splitRoomTime(r.roomHours, r.fridgeHours, temperFor());
+  const split = splitFor(r);
   const isRound = currentStyle().shape === 'round';
   const out = [];
   if (r.pref) {
@@ -547,7 +556,7 @@ function restListHtml(r) {
 function renderFermentBar(r) {
   const bar = $('[data-out="fermentBar"]');
   if (!bar) return;
-  const split = splitRoomTime(r.roomHours, r.fridgeHours, temperFor());
+  const split = splitFor(r);
   const rl = $('[data-out="restList"]');
   if (rl) rl.innerHTML = restListHtml(r);
   const parts = [];
@@ -675,6 +684,7 @@ function renderResult(r) {
         <button class="btn ghost" data-action="share">${ICONS.share}Teilen</button>
       </div>
     </section>
+    ${style.topping === 'lahmacun' ? lahmacunMassHtml() : ''}
 
     <div class="section">
       <div class="card">
@@ -750,7 +760,7 @@ function buildSteps(r) {
   const H = 3600000, M = 60000;
   const isPan = style.shape !== 'round';
   const bw = effectiveBallWeight();
-  const split = splitRoomTime(r.roomHours, r.fridgeHours, temperFor());
+  const split = splitFor(r);
   const yName = YEASTS[state.yeast].name;
   const mixMin = 30;
   const fermentStart = T - state.totalHours * H;
@@ -866,6 +876,7 @@ function buildSteps(r) {
   }
 
   // ---- Stockgare / Kugeln / Kühlschrank ----
+  const isLahmacun = style.topping === 'lahmacun';
   const shapeName = isPan ? (style.shape === 'rect' ? 'ins Blech' : 'in die Pfanne') : 'Kugeln formen';
   const divideText = isPan
     ? `<p class="step-text">${state.count > 1 ? `Teig in <b>${state.count} Stücke à ${grams(bw)} g</b> teilen. ` : ''}Zu einer lockeren Kugel formen und in eine leicht geölte, verschließbare Dose legen.</p>`
@@ -899,29 +910,45 @@ function buildSteps(r) {
     }
   } else {
     if (stockH >= 0.5) {
-      add(fermentStart + foldH * H, 'Gare', 'Stockgare – im Haus', `<p class="step-text"><b>Wo?</b> Im Haus bei Raumtemperatur (ca. ${state.roomTemp} °C), luftdicht abgedeckt in der Schüssel oder Dose.</p>`, { dur: hoursText(stockH) + ' im Haus' });
+      add(fermentStart + foldH * H, 'Gare', 'Stockgare – im Haus', `<p class="step-text"><b>Wo?</b> Im Haus bei Raumtemperatur (ca. ${state.roomTemp} °C), abgedeckt in einer leicht geölten Schüssel.${isLahmacun ? ' Der Teig soll sich ungefähr <b>verdoppeln</b>.' : ' Luftdicht abdecken.'}</p>`, { dur: hoursText(stockH) + ' im Haus' });
     }
     add(T - split.after * H, 'Gare', isPan ? 'Teig ' + shapeName : 'Kugeln formen', isPan
       ? `<p class="step-text">${style.shape === 'rect' ? 'Blech' : 'Pfanne'} mit 1–2 EL Olivenöl einfetten${state.count > 1 ? `, Teig in ${state.count} Stücke à ${grams(bw)} g teilen` : ''}, Teig hineinlegen und mit geölten Fingern zum Rand drücken. Abgedeckt <b>${hoursText(split.after)}</b> gehen lassen.</p>`
-      : divideText + `<p class="step-text"><b>Wo?</b> Im Haus bei Raumtemperatur, abgedeckt in der Box, <b>${hoursText(split.after)}</b> gehen lassen.</p>`,
+      : isLahmacun
+        ? `<ul class="step-list">
+            <li>Den aufgegangenen Teig mit der Faust entgasen und auf die Arbeitsfläche stürzen.</li>
+            <li>In <b>${state.count} gleich große Stücke à ${grams(bw)} g</b> teilen und zu Kugeln auf Spannung schleifen (mit der Hand auf der Arbeitsfläche kreisen).</li>
+            <li><b>Wo?</b> Im Haus, abgedeckt, <b>15–20 Minuten</b> ruhen lassen. Das Gluten entspannt sich, und die Fladen lassen sich viel besser ausrollen.</li>
+          </ul>`
+        : divideText + `<p class="step-text"><b>Wo?</b> Im Haus bei Raumtemperatur, abgedeckt in der Box, <b>${hoursText(split.after)}</b> gehen lassen.</p>`,
       { dur: hoursText(split.after) + ' im Haus' });
   }
 
   // ---- Ofen & Belag ----
+  const isLahm = style.topping === 'lahmacun';
   const preheat = state.ovenTemp >= 380 ? 30 : 60;
   const ovenText = ovenPreheatText(style);
   add(T - preheat * M, 'Backen', 'Ofen vorheizen', ovenText, { dur: preheat + ' min' });
-  add(T - Math.min(45, preheat - 10) * M, 'Backen', 'Belag vorbereiten', `
+  if (isLahm) {
+    // Die Masse wird zubereitet, während der Teig geht; die Zeit dafür liegt vor dem Teilen des Teigs.
+    add(Math.min(fermentStart + 10 * M, T - 60 * M), 'Belag', 'Hackfleischmasse zubereiten', lahmacunMassSteps(), { dur: 'ca. 20 min' });
+  }
+  if (!isLahm) add(T - Math.min(45, preheat - 10) * M, 'Backen', 'Belag vorbereiten', `
     <ul class="step-list">
       <li>Tomaten: passierte Tomaten oder San Marzano mit der Hand zerdrücken, mit einer Prise Salz würzen – nicht kochen.</li>
       <li>Mozzarella zupfen und in einem Sieb abtropfen lassen (Fior di Latte ist trockener als Büffel).</li>
       <li>Basilikum, gutes Olivenöl und ${isPan ? 'Käse für den Rand' : 'Grieß (Semola) für Arbeitsfläche und Schieber'} bereitstellen.</li>
       <li>Alle Zutaten auf <b>Raumtemperatur</b>. Warme Soße lässt den Teig „schwitzen“, dann klebt er fest.</li>
     </ul>`);
-  add(T - 5 * M, 'Backen', isPan ? 'Belegen' : 'Ausziehen & belegen', shapingText(style), {});
+  add(T - 5 * M, 'Backen', isPan ? 'Belegen' : isLahm ? 'Ausrollen & belegen' : 'Ausziehen & belegen', shapingText(style), {});
   const r2 = r.bake;
   add(T, 'Backen', 'Backen!', bakeText(style, r2), { timer: Math.max(1, Math.round(((r2.min + r2.max) / 2) / 60)), timerSec: Math.round((r2.min + r2.max) / 2), dur: bakeRange(r2) });
-  add(T + 2 * M, 'Servieren', 'Abkühlen & schneiden', `
+  add(T + 2 * M, 'Servieren', isLahm ? 'Servieren' : 'Abkühlen & schneiden', isLahm ? `
+    <ul class="step-list">
+      <li>Knusprig essen, direkt nach dem Backen.</li>
+      <li>Oder weicher: den Lahmacun kurz abdecken. Dabei bildet sich Kondenswasser, und der Fladen wird weicher und lässt sich aufrollen. Der Rand bleibt trotzdem knusprig.</li>
+      <li>Nach Belieben mit einem Spritzer Zitronensaft und Salat zusammenrollen.</li>
+    </ul>` : `
     <ul class="step-list">
       <li>Die Pizza auf ein <b>Abkühlgitter</b> legen, nicht auf einen Teller. So kann der Dampf unten entweichen und der Boden wird nicht matschig.</li>
       <li>Frisches Basilikum kurz zwischen den Händen klatschen – das setzt die Aromen frei – und mit etwas gutem Olivenöl auf die Pizza geben.</li>
@@ -954,6 +981,15 @@ function ovenPreheatText(style) {
 }
 
 function shapingText(style) {
+  if (style.topping === 'lahmacun') {
+    return `<ul class="step-list">
+      <li>Die Arbeitsfläche leicht bemehlen. Immer nur einen Teigling herausnehmen, die anderen bleiben abgedeckt, sonst bildet sich eine Kruste.</li>
+      <li>Den Teigling flach drücken und mit dem <b>Nudelholz gleichmäßig hauchdünn</b> auf etwa ${state.diameter} cm ausrollen. Bei Bedarf etwas Mehl nachnehmen.</li>
+      <li>Zieht sich der Fladen wieder zusammen, kurz zur Seite legen, den nächsten ausrollen und dann tauschen. Du kannst alle Fladen vorab ausrollen und danach in einem Rutsch belegen.</li>
+      <li><b>2 Esslöffel Hackfleischmasse</b> pro Fladen auftragen und bis ganz an den Rand verteilen, aber nicht darüber hinaus, sonst klebt sie am Schieber. Authentisch macht man das mit den Fingern.</li>
+      <li>Den Schieber mit etwas Mehl bestäuben (ein gelochter lässt überschüssiges Mehl durchfallen) und den Fladen in den Ofen schieben.</li>
+    </ul>`;
+  }
   if (style.stretch === 'roll') {
     return `<ul class="step-list"><li>Kugel auf der bemehlten Fläche flach drücken und mit dem <b>Nudelholz hauchdünn</b> (2–3 mm) ausrollen – bei der Romana ausdrücklich erlaubt.</li><li>Auf den bemehlten Schieber legen, dünn belegen.</li></ul>`;
   }
@@ -972,6 +1008,13 @@ function shapingText(style) {
 function bakeText(style, bake) {
   const t = state.ovenTemp;
   const time = bakeRange(bake);
+  if (style.topping === 'lahmacun') {
+    return `<p class="step-text">Bei <b>${t} °C</b> etwa <b>${time}</b> backen. Im Haushaltsofen bei höchster Hitze (ca. 250 °C) rechnet das Rezept mit rund 8 Minuten, mit Pizza-Funktion bei 340 °C reichen 2,5 Minuten.</p>
+    <ul class="step-list">
+      <li>Fertig ist der Fladen, wenn der Rand goldbraun und der Boden knusprig geröstet ist. Je kürzer er backt, desto saftiger bleibt das Hackfleisch.</li>
+      <li>Immer nur einen Fladen auf einmal backen, am besten auf einem vorgeheizten Stein, Stahl oder umgedrehten Blech.</li>
+    </ul>`;
+  }
   if (t >= 380) {
     return `<p class="step-text">Einschießen und nach ca. 20–30 Sekunden mit dem Drehschieber drehen, dann alle 15–20 Sekunden. Gesamt <b>${time}</b>. Zum Schluss für ein paar Sekunden anheben, damit die Oberseite Farbe bekommt.</p>
     <ul class="step-list">
@@ -1090,8 +1133,70 @@ function relTime(d) {
 // Häkchen gelten für genau einen Backtermin (auf die Minute), auch wenn er automatisch vorgeschlagen wird.
 function planKey() { return bakeAtDate().toISOString().slice(0, 16) + '|'; }
 
+// ---- Lahmacun: Hackfleischmasse (Rezept für 8 Fladen, skaliert auf die gewählte Anzahl) ----
+function lahmacunMass() {
+  const f = state.count / 8;
+  const n = (v) => fmt(Math.round(v * f * 2) / 2); // Stückzahlen auf halbe genau
+  const g = (v) => fmt(Math.max(1, Math.round(v * f))) + ' g';
+  return {
+    items: [
+      ['Rinderhack (Mett)', g(400)],
+      ['Zwiebeln, mittelgroß', n(2) + ' Stück'],
+      ['Tomaten, mittelgroß', n(3) + ' Stück'],
+      ['Spitzpaprika, grün und rot', n(2) + ' Stück'],
+      ['Knoblauchzehen', n(2) + ' Stück'],
+      ['Tomatenmark', g(20)],
+      ['Paprikamark', g(20)],
+      ['Olivenöl', g(20)],
+      ['Feines Salz', g(10)],
+      ['Chiliflocken (Pul Biber)', g(5)],
+      ['Oregano', g(5)],
+      ['Glatte Petersilie', f === 1 ? '⅓ Bund' : 'ca. ' + fmt(Math.max(0.1, Math.round(f / 3 * 10) / 10), 1) + ' Bund'],
+      ['Schwarzer Pfeffer', 'etwas']
+    ],
+    perFlat: 50
+  };
+}
+
+function lahmacunMassHtml() {
+  const m = lahmacunMass();
+  return `
+    <div class="section">
+      <div class="section-head"><h2 class="section-title">Hackfleischmasse</h2><span class="section-hint">für ${state.count} Lahmacun</span></div>
+      <div class="card shopping"><ul>${m.items.map(([a, b]) => `<li><span>${a}</span><span class="amt">${b}</span></li>`).join('')}</ul>
+        <p class="step-text" style="margin-top:10px">Pro Fladen kommen etwa <b>2 Esslöffel</b> Masse drauf (ca. ${m.perFlat} g). Die Zubereitung steht im Backplan.</p>
+      </div>
+    </div>`;
+}
+
+function lahmacunMassSteps() {
+  return `<ul class="step-list">
+    <li>Zwiebeln vierteln, Knoblauch grob schneiden, Tomaten vierteln (den Strunk entfernen), Spitzpaprika und Petersilie grob schneiden.</li>
+    <li>Alles zusammen mit Tomatenmark, Paprikamark, Olivenöl, Salz, Chiliflocken, Oregano und Pfeffer in den Mixer geben und <b>nur kurz, grob</b> mixen. Die Masse soll sämig sein, aber nicht zu fein oder breiig.</li>
+    <li>Das Hackfleisch in eine Schüssel geben, die Gemüsemasse dazu und beides mit den Händen gut durchkneten.</li>
+    <li>Wer will, macht die Masse schon am Vortag und lässt sie im Kühlschrank durchziehen. Das bringt nur wenig, es geht auch am selben Tag.</li>
+  </ul>`;
+}
+
 function shoppingHtml(r) {
   const style = currentStyle();
+  if (style.topping === 'lahmacun') {
+    const m = lahmacunMass();
+    const items = [
+      ['Mehl (Tipo 00 oder Type 405)', grams(r.flour) + ' g'],
+      [YEASTS[state.yeast].name, state.yeast === 'sauerteig' ? grams(r.starter) + ' g' : grams(r.yeast) + ' g'],
+      ['Olivenöl für den Teig', grams(r.oil) + ' g'],
+      ...m.items,
+      ['Mehl zum Ausrollen', 'etwas']
+    ];
+    return `
+    <div class="section">
+      <div class="section-head"><h2 class="section-title">Einkaufsliste</h2><span class="section-hint">für Lahmacun</span></div>
+      <div class="card shopping"><ul>${items.map(([a, b]) => `<li><span>${a}</span><span class="amt">${b}</span></li>`).join('')}</ul>
+        <button class="btn block ghost" style="margin-top:12px" data-action="share-shopping">${ICONS.share}Liste teilen</button>
+      </div>
+    </div>`;
+  }
   const area = pizzaArea(style.shape === 'rect' ? 'rect' : 'round', sizeObj()) * state.count;
   const sauce = area * (style.shape === 'round' ? 0.11 : 0.14);
   const cheese = area * (style.id === 'detroit' ? 0.24 : style.shape === 'round' ? 0.12 : 0.16);
@@ -1292,6 +1397,10 @@ function recipeText() {
   if (r.oil > 0) L.push(`• ${grams(r.oil)} g Olivenöl`);
   if (r.sugar > 0) L.push(`• ${grams(r.sugar)} g Zucker/Honig`);
   L.push('', `Mehl: ${r.flourRec.best}`, `Backen: ${bakeRange(r.bake)} bei ${state.ovenTemp} °C`);
+  if (style.topping === 'lahmacun') {
+    L.push('', `Hackfleischmasse (für ${state.count} Lahmacun, pro Fladen ca. 2 EL):`);
+    lahmacunMass().items.forEach(([a, b]) => L.push(`• ${a}: ${b}`));
+  }
   return L.join('\n');
 }
 
@@ -1559,6 +1668,9 @@ function applyStyle(id) {
   const keep = { count: state.count, yeast: state.yeast, roomTemp: state.roomTemp, fridgeTemp: state.fridgeTemp, ovenId: state.ovenId, ovenTemp: state.ovenTemp, kneading: state.kneading, temperHours: state.temperHours, autolyse: state.autolyse, waste: state.waste, bakeAt: state.bakeAt };
   const prevShape = currentStyle().shape;
   if (styleById(id).shape !== prevShape) delete keep.count;
+  // Lahmacun: das Rezept ergibt 8 dünne Fladen (und kommt vom Haushaltsofen, deshalb kein höherer Ofen als Vorgabe).
+  if (id === 'lahmacun') { keep.count = 8; keep.ovenTemp = 250; keep.ovenId = 'stone'; }
+  else if (currentStyle().id === 'lahmacun') delete keep.count;
   state = styleDefaults(styleById(id), keep);
   const y = window.scrollY;
   renderRechner();

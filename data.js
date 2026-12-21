@@ -64,6 +64,16 @@ const STYLES = [
     oven: 250, ovenIdeal: [230, 280], total: 24, fridge: 18, method: 'direkt',
     stretch: 'pan',
     note: 'Großzügig Öl in die Pfanne – der Boden frittiert dabei leicht und wird extra kross.'
+  },
+  {
+    id: 'lahmacun', name: 'Lahmacun', tag: 'Türkische Pizza',
+    desc: 'Hauchdünner, knuspriger Fladen mit würziger Hackfleischmasse. Backt im Haushaltsofen in wenigen Minuten.',
+    shape: 'round', density: 0.16, diameter: 28, sizeRange: [22, 34],
+    hydration: 50, hydrationRange: [46, 56], salt: 2.4, oil: 6, sugar: 1,
+    oven: 250, ovenIdeal: [250, 360], total: 1.5, fridge: 0, method: 'direkt',
+    stretch: 'roll', topping: 'lahmacun', yeastMax: 3,
+    bakeTable: [[220, 600], [250, 480], [300, 260], [340, 150], [400, 100]],
+    note: 'Nach dem Rezept von Teichners Pizza Palace: 8 Fladen aus 500 g Mehl. Das Wasser ist mit 50 % niedrig, dazu kommen 6 % Öl (zusammen 56 %), damit der Fladen knusprig bleibt und sich trotzdem aufrollen lässt. Mehl Type 405 geht genauso wie Tipo 00.'
   }
 ];
 

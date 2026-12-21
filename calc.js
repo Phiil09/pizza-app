@@ -75,8 +75,8 @@ function waterTemperature({ ddt, roomTemp, flourTemp, friction, prefermentTemp }
 // (Baking Steel: etwa 4–5 min bei 288 °C).
 const BAKE_ROUND = [[220, 780], [250, 570], [280, 400], [300, 320], [350, 170], [400, 85], [430, 75], [450, 70], [480, 62], [500, 55]];
 const BAKE_PAN = [[200, 1320], [230, 1020], [250, 870], [280, 720], [300, 660], [350, 560]];
-function bakeSeconds(temp, shape) {
-  const pts = shape === 'round' ? BAKE_ROUND : BAKE_PAN;
+function bakeSeconds(temp, shape, table) {
+  const pts = table || (shape === 'round' ? BAKE_ROUND : BAKE_PAN);
   if (temp <= pts[0][0]) return pts[0][1];
   for (let i = 1; i < pts.length; i++) {
     if (temp <= pts[i][0]) {
@@ -157,6 +157,8 @@ function calculate(input) {
     starterP = starterPct(effMain) / 100;
   } else if (method === 'direkt') {
     yeastPctFresh = freshYeastPct(effMain) * coldFactor / 100;
+    // Manche Stile (Lahmacun) kommen mit einer festen Obergrenze aus (Rezept: 3 % Frischhefe).
+    if (style.yeastMax) yeastPctFresh = Math.min(yeastPctFresh, style.yeastMax / 100);
   }
 
   // Mehl aus Gesamtteig zurückrechnen. Hefe wird mitgerechnet (Frischhefe-Masse bzw. Trockenhefe-Masse).
@@ -245,7 +247,7 @@ function calculate(input) {
   result.waterTemp = waterTemperature({ ddt, roomTemp: input.roomTemp, flourTemp: input.roomTemp, friction, prefermentTemp: prefTempForFormula });
 
   // ---------- Backen ----------
-  const bake = bakeSeconds(input.ovenTemp, style.shape === 'round' ? 'round' : 'pan');
+  const bake = bakeSeconds(input.ovenTemp, style.shape === 'round' ? 'round' : 'pan', style.bakeTable);
   result.bake = { min: bake * 0.85, max: bake * 1.15 };
   result.preheat = input.ovenTemp >= 380 ? 30 : 60; // Minuten
 
