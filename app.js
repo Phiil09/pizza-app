@@ -17,7 +17,7 @@ function load(key, fallback) {
   try { const v = localStorage.getItem(key); return v ? JSON.parse(v) : fallback; } catch (e) { return fallback; }
 }
 function save(key, value) {
-  try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) { /* privater Modus */ }
+  try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch (e) { return false; /* Speicher voll oder privater Modus */ }
 }
 
 function styleById(id) { return STYLES.find((s) => s.id === id) || STYLES[0]; }
@@ -52,6 +52,7 @@ function styleDefaults(style, keep = {}) {
     prefHours: 16,
     prefTemp: style.method === 'biga' ? 18 : 20,
     bakeAt: keep.bakeAt ?? null,
+    bakeAtAuto: keep.bakeAtAuto ?? false,
     done: {}
   };
   if (s.yeast === 'sauerteig') s.method = 'direkt';
@@ -203,15 +204,15 @@ function fieldDef(key) {
     case 'diameter': return { min: style.sizeRange ? style.sizeRange[0] : 22, max: style.sizeRange ? style.sizeRange[1] : 40, step: 1, unit: 'cm' };
     case 'panL': return { min: style.panRange ? style.panRange[0] : 20, max: style.panRange ? style.panRange[1] : 60, step: 1, unit: 'cm' };
     case 'panW': return { min: style.panRange ? style.panRange[0] : 20, max: style.panRange ? style.panRange[1] : 60, step: 1, unit: 'cm' };
-    case 'ballWeight': return style.shape === 'round' ? { min: 120, max: 480, step: 5, unit: 'g' } : { min: 200, max: 1800, step: 10, unit: 'g' };
-    case 'hydration': return { min: 50, max: 90, step: 1, unit: '%' };
+    case 'ballWeight': return style.shape === 'round' ? { min: 60, max: 520, step: 5, unit: 'g' } : { min: 150, max: 2200, step: 10, unit: 'g' };
+    case 'hydration': return { min: 40, max: 90, step: 1, unit: '%' };
     case 'salt': return { min: 0, max: 4, step: 0.1, unit: '%', dec: 1 };
     case 'oil': return { min: 0, max: 8, step: 0.5, unit: '%', dec: 1 };
     case 'sugar': return { min: 0, max: 5, step: 0.5, unit: '%', dec: 1 };
     case 'waste': return { min: 0, max: 6, step: 1, unit: '%' };
     case 'totalHours': return { steps: TIME_STEPS, unit: '' };
     // Im Haus bleibt mindestens so viel Zeit übrig, wie vor dem Backen akklimatisiert wird (mindestens 1 h).
-    case 'fridgeHours': return { min: 0, max: Math.max(0, state.totalHours - Math.max(1, temperFor())), step: 1, unit: 'h' };
+    case 'fridgeHours': return { min: 0, max: Math.max(0, Math.floor(state.totalHours - Math.max(1, temperFor()))), step: 1, unit: 'h' };
     case 'roomTemp': return { min: 15, max: 32, step: 1, unit: '°C' };
     case 'fridgeTemp': return { min: 2, max: 10, step: 1, unit: '°C' };
     // Poolish besteht zur Hälfte aus Wasser: Er kann nie mehr Mehl enthalten, als das Gesamtwasser hergibt (Anteil höchstens = Hydration).
@@ -224,7 +225,7 @@ function fieldDef(key) {
 
 function displayValue(key, v) {
   const def = fieldDef(key);
-  if (key === 'totalHours') return `${fmt(v)}<span class="u">h${v >= 30 ? ' · ' + fmt(v / 24, v % 24 ? 1 : 0) + ' Tage' : ''}</span>`;
+  if (key === 'totalHours') return `${fmt(v, v % 1 ? 1 : 0)}<span class="u">h${v >= 30 ? ' · ' + fmt(v / 24, v % 24 ? 1 : 0) + ' Tage' : ''}</span>`;
   if (key === 'fridgeHours') return v === 0 ? 'keine' : `${fmt(v)}<span class="u">h</span>`;
   if (key === 'ballWeight') return `${fmt(v)}<span class="u">g</span>`;
   return `${fmt(v, def.dec || 0)}<span class="u">${def.unit}</span>`;
@@ -345,7 +346,7 @@ function renderRechner() {
             </button>`).join('')}
         </div>
         ${rangeField('ovenTemp', 'Temperatur', 'Was dein Ofen wirklich schafft',
-          `<div class="ideal-band">Ideal für ${style.name}: <b>${style.ovenIdeal[0]}–${style.ovenIdeal[1]} °C</b></div>`)}
+          `<div class="ideal-band">Standard für ${style.name}: <b>${style.oven} °C</b></div>`)}
       </div>
     </section>
 
@@ -362,7 +363,7 @@ function renderRechner() {
         </div>
         <div class="divider"></div>
         ${sizeFields}
-        ${rangeField('ballWeight', isPan ? 'Teiggewicht' : 'Gewicht pro Teigkugel', '',
+        ${rangeField('ballWeight', isPan ? 'Teiggewicht' : style.id === 'lahmacun' ? 'Gewicht pro Fladen' : 'Gewicht pro Teigkugel', '',
           `<div class="ideal-band" data-out="ballHint"></div>`)}
       </div>
     </section>
@@ -371,7 +372,7 @@ function renderRechner() {
       <div class="section-head"><span class="section-num">4</span><h2 class="section-title">Teig</h2></div>
       <div class="card">
         ${rangeField('hydration', 'Hydration', 'Wasser im Verhältnis zum Mehl',
-          `<div class="ideal-band">Typisch für ${style.name}: <b>${style.hydrationRange[0]}–${style.hydrationRange[1]} %</b> · Standard ${style.hydration} %</div>`)}
+          `<div class="ideal-band">Standard für ${style.name}: <b>${style.hydration} %</b></div>`)}
         <div class="divider"></div>
         <div class="field">
           <div class="field-top"><div class="field-label">Triebmittel</div></div>
@@ -477,26 +478,36 @@ function renderRechner() {
 // ---- Mengenumrechner: aus vorhandenem Mehl die Anzahl der Pizzen ableiten ----
 let convFlour = '';
 let convGuests = '';
+// Bezeichnung der Portion je Stil: Pizza, Fladen (Lahmacun), Pfanne oder Blech.
+function unitsFor(st) {
+  if (st.id === 'lahmacun') return ['Fladen', 'Fladen'];
+  if (st.shape === 'round') return ['Pizza', 'Pizzen'];
+  if (st.shape === 'pan-round') return ['Pfanne', 'Pfannen'];
+  return ['Blech', 'Bleche'];
+}
+
 function updateConverter(r) {
   const out = $('[data-out="convOut"]');
   if (!out) return;
   const F = Number(convFlour);
   if (!F || F < 50) { out.innerHTML = ''; return; }
   const perBall = r.flour / state.count; // Mehl pro Teigling (inkl. Reste-Zugabe)
-  const n = Math.floor(F / perBall);
-  const isRound = currentStyle().shape === 'round';
-  const unit = isRound ? 'Pizzen' : (state.count === 1 ? 'Blech' : 'Bleche');
+  const n = Math.min(40, Math.floor(F / perBall + 0.05)); // kleine Toleranz gegen Rundungsfehler, höchstens 40 Stück
+  const st = currentStyle();
+  const isRound = st.shape === 'round';
+  const [u1, uN] = unitsFor(st);
+  const lab = (k) => `${k} ${k === 1 ? u1 : uN}`;
   if (n < 1) {
-    out.innerHTML = `<p class="step-text">Das reicht noch nicht für eine ${isRound ? 'Pizza' : 'Portion'}: Eine braucht etwa <b>${grams(perBall)} g</b> Mehl. Wähle oben eine kleinere Größe oder ein geringeres Gewicht.</p>`;
+    out.innerHTML = `<p class="step-text">Das reicht noch nicht für ${st.id === 'lahmacun' ? 'einen Fladen' : 'eine Portion'}: Eine braucht etwa <b>${grams(perBall)} g</b> Mehl. Wähle oben eine kleinere Größe oder ein geringeres Gewicht.</p>`;
     return;
   }
   const used = perBall * n;
-  const left = F - used;
+  const left = Math.max(0, F - used);
   const fullW = Math.round((F * (r.doughTotal / r.flour) / n / (1 + (state.waste || 0) / 100)) / 5) * 5; // Teigling-Gewicht, wenn das ganze Mehl aufgebraucht wird
   out.innerHTML = `
-    <p class="step-text">Mit <b>${grams(F)} g</b> Mehl reicht es für <b>${n} ${n === 1 ? (isRound ? 'Pizza' : 'Blech') : unit}</b> zu je ${grams(effectiveBallWeight())} g Teig. Du brauchst dafür <b>${grams(used)} g</b> Mehl${left >= 5 ? `, ${grams(left)} g bleiben übrig` : ''}.</p>
-    ${n !== state.count ? `<button class="btn small tint" data-action="conv-apply" data-n="${n}">Auf ${n} ${n === 1 ? (isRound ? 'Pizza' : 'Blech') : unit} umstellen</button>` : '<p class="step-text" style="color:var(--text-3)">Das ist schon eingestellt.</p>'}
-    ${isRound && left >= 20 && fullW <= 480 ? `<p class="step-text" style="margin-top:10px">Oder das ganze Mehl verbrauchen: ${n} Pizzen zu je <b>${fullW} g</b> Teig (etwas größer oder dicker).</p><button class="btn small" data-action="conv-full" data-n="${n}" data-w="${fullW}">${n} × ${fullW} g einstellen</button>` : ''}`;
+    <p class="step-text">Mit <b>${grams(F)} g</b> Mehl reicht es für <b>${lab(n)}</b> zu je ${grams(effectiveBallWeight())} g Teig. Du brauchst dafür <b>${grams(used)} g</b> Mehl${left >= 5 ? `, ${grams(left)} g bleiben übrig` : ''}.</p>
+    ${n !== state.count ? `<button class="btn small tint" data-action="conv-apply" data-n="${n}">Auf ${lab(n)} umstellen</button>` : '<p class="step-text" style="color:var(--text-3)">Das ist schon eingestellt.</p>'}
+    ${isRound && st.id !== 'lahmacun' && left >= 20 && fullW <= 480 && fullW > effectiveBallWeight() ? `<p class="step-text" style="margin-top:10px">Oder das ganze Mehl verbrauchen: ${lab(n)} zu je <b>${fullW} g</b> Teig (etwas größer oder dicker).</p><button class="btn small" data-action="conv-full" data-n="${n}" data-w="${fullW}">${n} × ${fullW} g einstellen</button>` : ''}`;
 }
 
 // Gäste: wie viele Pizzen (bzw. Bleche) für eine Runde? Faustregel: 1 Pizza pro Person, bei großem Hunger 1,5.
@@ -510,21 +521,22 @@ function updateGuests() {
   if (st.shape === 'round') {
     const per = st.id === 'lahmacun' ? 2 : 1; // Lahmacun: 2 dünne Fladen pro Person
     normal = Math.ceil(g * per); big = Math.ceil(g * per * 1.5);
-    unit1 = st.id === 'lahmacun' ? 'Fladen' : 'Pizza'; unitN = st.id === 'lahmacun' ? 'Fladen' : 'Pizzen';
   } else {
     normal = Math.max(1, Math.ceil(g / 3)); big = Math.max(1, Math.ceil(g / 2));
-    unit1 = 'Blech'; unitN = 'Bleche';
   }
+  normal = Math.min(40, normal); big = Math.min(40, big);
+  [unit1, unitN] = unitsFor(st);
   const lab = (n) => `${n} ${n === 1 ? unit1 : unitN}`;
   const mk = (n, text) => (n === state.count ? '' : `<button class="btn small tint" data-action="conv-apply" data-n="${n}">${text}</button>`);
   out.innerHTML = `
     <p class="step-text">Für <b>${g} ${g === 1 ? 'Person' : 'Personen'}</b>: <b>${lab(normal)}</b> bei normalem Hunger, <b>${lab(big)}</b> bei großem Hunger.</p>
-    <div style="display:flex;gap:8px;flex-wrap:wrap">${mk(normal, lab(normal) + ' einstellen')}${mk(big, lab(big) + ' einstellen')}</div>`;
+    <div style="display:flex;gap:8px;flex-wrap:wrap">${mk(normal, lab(normal) + ' einstellen')}${big !== normal ? mk(big, lab(big) + ' einstellen') : ''}</div>`;
 }
 
 // Aktualisiert alles, was sich beim Schieben ändert, ohne die Regler neu aufzubauen.
 function refreshDynamic(skipKey) {
   const style = currentStyle();
+  state.fridgeHours = Math.max(0, Math.min(state.fridgeHours, fieldDef('fridgeHours').max));
   if (state.prefShare > fieldDef('prefShare').max) state.prefShare = fieldDef('prefShare').max;
   // Regler synchronisieren
   $$('input[type=range][data-key]').forEach((el) => {
@@ -950,7 +962,7 @@ function buildSteps(r) {
   if (autoOn) {
     add(mixStart - 30 * M, 'Teig', 'Autolyse – Mehl und Wasser vorab mischen', `
       <ul class="step-list">
-        <li><b>${grams(r.flour)} g Mehl</b>${r.sugar > 0 ? ` mit <b>${grams(r.sugar)} g Zucker oder Honig</b>` : ''} und etwa 90 % vom Wasser (<b>${grams(r.water - holdW)} g</b>, ${r.waterTemp} °C) grob mit einem Löffel vermengen, nur bis kein trockenes Mehl mehr zu sehen ist.</li>
+        <li><b>${grams(r.flour)} g Mehl</b>${r.sugar > 0 ? ` mit <b>${grams(r.sugar)} g Zucker oder Honig</b>` : ''} und etwa ${Math.round((1 - holdW / r.water) * 100)} % vom Wasser (<b>${grams(r.water - holdW)} g</b>, ${r.waterTemp} °C) grob mit einem Löffel vermengen, nur bis kein trockenes Mehl mehr zu sehen ist.</li>
         <li>Trockene Stellen vom Schüsselrand abkratzen, damit sie nicht austrocknen.</li>
         <li><b>Wo?</b> Im Haus bei Raumtemperatur, abgedeckt, <b>30 Minuten</b>. Das Mehl quillt auf und der Kleber baut sich von selbst auf. Das Kneten geht danach leichter.</li>
         <li>Die restlichen <b>${grams(holdW)} g Wasser</b> für die Hefe zurückstellen.</li>
@@ -1022,7 +1034,7 @@ function buildSteps(r) {
   add(T - preheat * M, 'Backen', 'Ofen vorheizen', ovenText, { dur: preheat + ' min' });
   if (isLahm) {
     // Die Masse wird zubereitet, während der Teig geht; die Zeit dafür liegt vor dem Teilen des Teigs.
-    add(Math.min(fermentStart + 10 * M, T - 60 * M), 'Belag', 'Hackfleischmasse zubereiten', lahmacunMassSteps(), { dur: 'ca. 20 min' });
+    add(Math.max(fermentStart + 10 * M, T - 90 * M), 'Belag', 'Hackfleischmasse zubereiten', lahmacunMassSteps(), { dur: 'ca. 20 min' });
   }
   if (!isLahm) add(T - Math.min(45, preheat - 10) * M, 'Backen', 'Belag vorbereiten', `
     <ul class="step-list">
@@ -1100,7 +1112,7 @@ function bakeText(style, bake) {
   const t = state.ovenTemp;
   const time = bakeRange(bake);
   if (style.topping === 'lahmacun') {
-    return `<p class="step-text">Bei <b>${t} °C</b> etwa <b>${time}</b> backen. Im Haushaltsofen bei höchster Hitze (ca. 250 °C) rechnet das Rezept mit rund 8 Minuten, mit Pizza-Funktion bei 340 °C reichen 2,5 Minuten.</p>
+    return `<p class="step-text">Bei <b>${t} °C</b> etwa <b>${time}</b> backen. Als Anhalt aus dem Rezept: Im Haushaltsofen bei höchster Stufe (ca. 250 °C) rund 8 Minuten, in einem Ofen mit Pizza-Funktion bei 340 °C etwa 2,5 Minuten.</p>
     <ul class="step-list">
       <li>Fertig ist der Fladen, wenn der Rand goldbraun und der Boden knusprig geröstet ist. Je kürzer er backt, desto saftiger bleibt das Hackfleisch.</li>
       <li>Immer nur einen Fladen auf einmal backen, am besten auf einem vorgeheizten Stein, Stahl oder umgedrehten Blech.</li>
@@ -1130,6 +1142,11 @@ function toLocalInput(d) {
 }
 
 function renderPlan() {
+  // Ohne gewählten Zeitpunkt den Vorschlag festhalten, sonst ändern sich Uhrzeiten und Häkchen bei jedem Reglerzug.
+  // Ein automatisch gesetzter Zeitpunkt wird neu vorgeschlagen, sobald er nicht mehr zur Vorlaufzeit passt (z. B. am nächsten Tag).
+  if (!state.bakeAt || (state.bakeAtAuto && new Date(state.bakeAt) < new Date(Date.now() + planLeadHours() * 3600000))) {
+    state.bakeAt = defaultBakeAt().toISOString(); state.bakeAtAuto = true; persist();
+  }
   const r = compute();
   const style = currentStyle();
   const steps = buildSteps(r);
@@ -1227,7 +1244,7 @@ function planKey() { return bakeAtDate().toISOString().slice(0, 16) + '|'; }
 // ---- Lahmacun: Hackfleischmasse (Rezept für 8 Fladen, skaliert auf die gewählte Anzahl) ----
 function lahmacunMass() {
   const f = state.count / 8;
-  const n = (v) => fmt(Math.round(v * f * 2) / 2); // Stückzahlen auf halbe genau
+  const n = (v) => { const x = Math.round(v * f * 2) / 2; return fmt(x, x % 1 ? 1 : 0); }; // Stückzahlen auf halbe genau
   const g = (v) => fmt(Math.max(1, Math.round(v * f))) + ' g';
   return {
     items: [
@@ -1256,7 +1273,7 @@ function lahmacunMassHtml() {
       <div class="section-head"><h2 class="section-title">Hackfleischmasse</h2><span class="section-hint">für ${state.count} Lahmacun</span></div>
       <div class="card shopping"><ul>${m.items.map(([a, b]) => `<li><span>${a}</span><span class="amt">${b}</span></li>`).join('')}</ul>
         <p class="step-text" style="margin-top:10px">Pro Fladen kommen etwa <b>2 Esslöffel</b> Masse drauf (ca. ${m.perFlat} g). Die Zubereitung steht im Backplan.</p>
-        <p class="step-text"><b>Geschmack:</b> Das sind die Mengen aus dem Video. Andere Rezepte nehmen weniger Salz (rund die Hälfte, 5–7 g auf 400 g Fleisch) und weniger Chiliflocken (2–3 g). Oregano kommt dort selten vor, Kreuzkümmel dafür öfter. Lamm ist die klassische Fleischwahl, Rind funktioniert genauso. Beim ersten Mal lieber etwas vorsichtiger würzen und eine kleine Probe braten.</p>
+        <p class="step-text"><b>Geschmack:</b> Das sind die Mengen aus dem Rezept von Teichners Pizza Palace. Andere Rezepte nehmen weniger Salz (rund die Hälfte, 5–7 g auf 400 g Fleisch) und weniger Chiliflocken (2–3 g). Oregano kommt dort selten vor, Kreuzkümmel dafür öfter. Lamm ist die klassische Fleischwahl, Rind funktioniert genauso. Beim ersten Mal lieber etwas vorsichtiger würzen und eine kleine Probe braten.</p>
       </div>
     </div>`;
 }
@@ -1266,6 +1283,7 @@ function lahmacunMassSteps() {
     <li>Zwiebeln vierteln, Knoblauch grob schneiden, Tomaten vierteln (den Strunk entfernen), Spitzpaprika und Petersilie grob schneiden.</li>
     <li>Alles zusammen mit Tomatenmark, Paprikamark, Olivenöl, Salz, Chiliflocken, Oregano und Pfeffer in den Mixer geben und <b>nur kurz, grob</b> mixen. Die Masse soll sämig sein, aber nicht zu fein oder breiig.</li>
     <li>Das Hackfleisch in eine Schüssel geben, die Gemüsemasse dazu und beides mit den Händen gut durchkneten.</li>
+    <li>Rohes Hackfleisch bis zum Belegen <b>im Kühlschrank</b> lassen.</li>
     <li>Wer will, macht die Masse schon am Vortag und lässt sie im Kühlschrank durchziehen. Das bringt nur wenig, es geht auch am selben Tag.</li>
   </ul>`;
 }
@@ -1304,7 +1322,7 @@ function shoppingHtml(r) {
   if (style.shape === 'round') items.push(['Hartweizengrieß', 'für den Schieber']);
   return `
     <div class="section">
-      <div class="section-head"><h2 class="section-title">Einkaufsliste</h2><span class="section-hint">für Margherita</span></div>
+      <div class="section-head"><h2 class="section-title">Einkaufsliste</h2><span class="section-hint">für ${style.name}</span></div>
       <div class="card shopping"><ul>${items.map(([a, b]) => `<li><span>${a}</span><span class="amt">${b}</span></li>`).join('')}</ul>
         <button class="btn block ghost" style="margin-top:12px" data-action="share-shopping">${ICONS.share}Liste teilen</button>
       </div>
@@ -1747,7 +1765,8 @@ function openDiarySheet() {
   const style = currentStyle();
   const today = new Date();
   const iso = today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0') + '-' + String(today.getDate()).padStart(2, '0');
-  diaryDraft = { rating: 0, photo: '' };
+  const draft = { rating: 0, photo: '', busy: false, token: 0 };
+  diaryDraft = draft;
   const sheet = $('#sheet');
   sheet.innerHTML = `
     <form class="sheet-inner" method="dialog">
@@ -1768,24 +1787,24 @@ function openDiarySheet() {
       <input type="file" id="diary-photo" accept="image/*" class="text-input">
       <img id="diary-preview" class="diary-photo" alt="" hidden>
       <div class="sheet-actions">
-        <button class="btn" value="cancel" type="submit">Abbrechen</button>
-        <button class="btn primary" value="save" type="submit">Speichern</button>
+        <button class="btn" type="button" data-action="sheet-cancel">Abbrechen</button>
+        <button class="btn primary" value="save" type="submit" id="diary-save">Speichern</button>
       </div>
     </form>`;
   sheet.returnValue = '';
   sheet.showModal();
   sheet.addEventListener('close', function onClose() {
     sheet.removeEventListener('close', onClose);
-    if (sheet.returnValue !== 'save' || !diaryDraft) { diaryDraft = null; return; }
+    if (sheet.returnValue !== 'save') { if (diaryDraft === draft) diaryDraft = null; return; }
     const copy = JSON.parse(JSON.stringify(state));
     copy.done = {}; copy.bakeAt = null;
     const entry = {
       id: Date.now().toString(36), created: Date.now(),
-      date: $('#diary-date') ? $('#diary-date').value : iso,
-      styleId: state.styleId, rating: diaryDraft.rating,
+      date: ($('#diary-date') && /^\d{4}-\d{2}-\d{2}$/.test($('#diary-date').value)) ? $('#diary-date').value : iso,
+      styleId: state.styleId, rating: draft.rating,
       notes: ($('#diary-notes') ? $('#diary-notes').value : '').trim(),
       next: ($('#diary-next') ? $('#diary-next').value : '').trim(),
-      photo: diaryDraft.photo, state: copy
+      photo: draft.photo, state: copy
     };
     const list = load(DIARY_KEY, []);
     list.unshift(entry);
@@ -1795,7 +1814,7 @@ function openDiarySheet() {
       if (saveDiary(list)) toast('Gespeichert, aber ohne Foto (Speicher voll)');
       else toast('Speicher voll – bitte alte Einträge löschen');
     } else toast('Eintrag gespeichert ♥');
-    diaryDraft = null;
+    if (diaryDraft === draft) diaryDraft = null;
     if (currentView === 'tagebuch') renderTagebuch();
   });
 }
@@ -1821,12 +1840,19 @@ function shrinkPhoto(file) {
 
 document.addEventListener('change', async (e) => {
   if (e.target && e.target.id === 'diary-photo' && diaryDraft) {
+    const draft = diaryDraft;
     const f = e.target.files && e.target.files[0];
-    if (!f) { diaryDraft.photo = ''; return; }
-    diaryDraft.photo = await shrinkPhoto(f);
     const pv = $('#diary-preview');
-    if (pv && diaryDraft.photo) { pv.src = diaryDraft.photo; pv.hidden = false; }
-    if (!diaryDraft.photo) toast('Das Foto konnte nicht gelesen werden');
+    const sv = $('#diary-save');
+    const mine = ++draft.token; // nur die neueste Auswahl zählt
+    if (!f) { draft.photo = ''; if (pv) { pv.hidden = true; pv.removeAttribute('src'); } return; }
+    draft.busy = true; if (sv) { sv.disabled = true; sv.textContent = 'Foto wird verkleinert …'; }
+    const photo = await shrinkPhoto(f);
+    if (mine !== draft.token) return;
+    draft.busy = false; draft.photo = photo;
+    if (sv) { sv.disabled = false; sv.textContent = 'Speichern'; }
+    if (pv && photo) { pv.src = photo; pv.hidden = false; }
+    else { if (pv) { pv.hidden = true; pv.removeAttribute('src'); } toast('Das Foto konnte nicht gelesen werden'); }
   }
 });
 
@@ -1866,11 +1892,31 @@ async function exportBackup() {
 }
 
 // Eingelesene Daten werden nie blind übernommen: nur bekannte Felder, Typen prüfen, Fotos nur als JPEG-Bild.
+// Nur bekannte Felder mit passendem Typ übernehmen, Zahlen begrenzen, Auswahlfelder gegen erlaubte Werte prüfen.
+function cleanState(raw) {
+  if (!raw || typeof raw !== 'object' || !STYLES.some((x) => x.id === raw.styleId)) return null;
+  const base = styleDefaults(styleById(raw.styleId));
+  const out = {};
+  const enums = { yeast: Object.keys(YEASTS), method: Object.keys(METHODS), kneading: ['hand', 'maschine', 'spirale'], ovenId: OVENS.map((o) => o.id) };
+  for (const k of Object.keys(base)) {
+    const b = base[k], v = raw[k];
+    if (k === 'done') out[k] = {};
+    else if (k === 'bakeAt') out[k] = null;
+    else if (k === 'styleId') out[k] = raw.styleId;
+    else if (enums[k]) out[k] = enums[k].includes(v) ? v : b;
+    else if (typeof b === 'number') out[k] = Number.isFinite(Number(v)) && v !== null && v !== '' && Math.abs(Number(v)) < 10000 ? Number(v) : b;
+    else if (typeof b === 'boolean') out[k] = typeof v === 'boolean' ? v : b;
+    else out[k] = b;
+  }
+  out.count = Math.min(40, Math.max(1, Math.round(out.count)));
+  return out;
+}
+
 function cleanDiaryEntry(e) {
   if (!e || typeof e !== 'object') return null;
   const str = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
   const photo = typeof e.photo === 'string' && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(e.photo) && e.photo.length < 1500000 ? e.photo : '';
-  const st = e.state && typeof e.state === 'object' && STYLES.some((x) => x.id === e.state.styleId) ? e.state : null;
+  const st = cleanState(e.state);
   return {
     id: str(e.id, 30).replace(/[^a-z0-9]/gi, '') || Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
     created: Number(e.created) || Date.now(),
@@ -1881,10 +1927,11 @@ function cleanDiaryEntry(e) {
   };
 }
 function cleanRecipe(r) {
-  if (!r || typeof r !== 'object' || !r.state || typeof r.state !== 'object' || !STYLES.some((x) => x.id === r.state.styleId)) return null;
+  const cs = r && typeof r === 'object' ? cleanState(r.state) : null;
+  if (!cs) return null;
   return {
     id: String(r.id || '').slice(0, 30).replace(/[^a-z0-9]/gi, '') || Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
-    name: String(r.name || 'Rezept').slice(0, 60), created: Number(r.created) || Date.now(), state: r.state
+    name: String(r.name || 'Rezept').slice(0, 60), created: Number(r.created) || Date.now(), state: cs
   };
 }
 
@@ -1925,7 +1972,7 @@ function openSaveSheet() {
       <p>${state.count} × ${style.name}, ${YEASTS[state.yeast].name}, ${hoursLong(state.totalHours)}</p>
       <input class="text-input" id="recipe-name" maxlength="60" value="${esc(suggestion)}" aria-label="Name">
       <div class="sheet-actions">
-        <button class="btn" value="cancel" type="submit">Abbrechen</button>
+        <button class="btn" type="button" data-action="sheet-cancel">Abbrechen</button>
         <button class="btn primary" value="save" type="submit">Speichern</button>
       </div>
     </form>`;
@@ -1939,8 +1986,8 @@ function openSaveSheet() {
     const copy = JSON.parse(JSON.stringify(state));
     copy.done = {}; copy.bakeAt = null;
     recipes.unshift({ id: Date.now().toString(36), name, state: copy, created: Date.now() });
-    save(RECIPES_KEY, recipes);
-    toast('Gespeichert ♥');
+    if (save(RECIPES_KEY, recipes)) toast('Gespeichert ♥');
+    else toast('Speicher voll – bitte alte Tagebuch-Einträge oder Fotos löschen');
     if (currentView === 'rezepte') renderRezepte();
   });
 }
@@ -1953,7 +2000,7 @@ function confirmSheet(title, text, okLabel) {
         <div class="sheet-grab"></div>
         <h2>${title}</h2><p>${text}</p>
         <div class="sheet-actions">
-          <button class="btn" value="no" type="submit">Abbrechen</button>
+          <button class="btn" type="button" data-action="sheet-cancel">Abbrechen</button>
           <button class="btn primary" value="yes" type="submit">${okLabel}</button>
         </div>
       </form>`;
@@ -1992,13 +2039,20 @@ function toast(msg) {
   toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
 }
 
+let ovenMemory = null; // Ofeneinstellung vor dem Wechsel zu Lahmacun
 function applyStyle(id) {
-  const keep = { count: state.count, yeast: state.yeast, roomTemp: state.roomTemp, fridgeTemp: state.fridgeTemp, ovenId: state.ovenId, ovenTemp: state.ovenTemp, kneading: state.kneading, temperHours: state.temperHours, autolyse: state.autolyse, waste: state.waste, bakeAt: state.bakeAt };
+  const keep = { count: state.count, yeast: state.yeast, roomTemp: state.roomTemp, fridgeTemp: state.fridgeTemp, ovenId: state.ovenId, ovenTemp: state.ovenTemp, kneading: state.kneading, temperHours: state.temperHours, autolyse: state.autolyse, waste: state.waste, bakeAt: state.bakeAt, bakeAtAuto: state.bakeAtAuto };
   const prevShape = currentStyle().shape;
   if (styleById(id).shape !== prevShape) delete keep.count;
   // Lahmacun: das Rezept ergibt 8 dünne Fladen (und kommt vom Haushaltsofen, deshalb kein höherer Ofen als Vorgabe).
-  if (id === 'lahmacun') { keep.count = 8; keep.ovenTemp = 250; keep.ovenId = 'stone'; }
-  else if (currentStyle().id === 'lahmacun') delete keep.count;
+  const wasLahm = currentStyle().id === 'lahmacun';
+  if (id === 'lahmacun') {
+    if (!wasLahm) ovenMemory = { ovenId: state.ovenId, ovenTemp: state.ovenTemp };
+    keep.count = 8; keep.ovenTemp = 250; keep.ovenId = 'stone';
+  } else if (wasLahm) {
+    delete keep.count;
+    if (ovenMemory) { keep.ovenTemp = ovenMemory.ovenTemp; keep.ovenId = ovenMemory.ovenId; }
+  }
   state = styleDefaults(styleById(id), keep);
   const y = window.scrollY;
   renderRechner();
@@ -2032,7 +2086,7 @@ document.addEventListener('input', (e) => {
 document.addEventListener('change', (e) => {
   if (e.target.id === 'bakeAt') {
     const d = new Date(e.target.value);
-    if (!isNaN(d)) { state.bakeAt = d.toISOString(); persist(); renderPlan(); }
+    if (!isNaN(d)) { state.bakeAt = d.toISOString(); state.bakeAtAuto = false; persist(); renderPlan(); }
   }
 });
 
@@ -2081,7 +2135,7 @@ document.addEventListener('click', async (e) => {
     return;
   }
   if (t.dataset.kb) { kbTab = t.dataset.kb; renderWissen(); return; }
-  if (t.dataset.when) { state.bakeAt = t.dataset.when; persist(); renderPlan(); return; }
+  if (t.dataset.when) { state.bakeAt = t.dataset.when; state.bakeAtAuto = false; persist(); renderPlan(); return; }
   if (t.dataset.load) {
     const rc = load(RECIPES_KEY, []).find((x) => x.id === t.dataset.load);
     if (rc) { state = Object.assign(styleDefaults(styleById(rc.state.styleId)), rc.state, { done: {}, bakeAt: null }); persist(); toast('„' + rc.name + '“ geladen'); showView('rechner'); }
@@ -2116,6 +2170,7 @@ document.addEventListener('click', async (e) => {
     case 'count+': state.count = Math.min(40, state.count + 1); refreshDynamic(); break;
     case 'ball-auto': state.ballAuto = true; refreshDynamic(); break;
     case 'goto-plan': showView('plan'); break;
+    case 'sheet-cancel': { const sh = $('#sheet'); if (sh.open) sh.close('cancel'); break; }
     case 'diary-new': openDiarySheet(); break;
     case 'conv-full': state.count = Math.min(40, Math.max(1, Number(t.dataset.n))); state.ballAuto = false; state.ballWeight = Number(t.dataset.w); refreshDynamic(); toast('Menge angepasst'); break;
     case 'conv-apply': state.count = Math.min(40, Math.max(1, Number(t.dataset.n))); refreshDynamic(); toast('Anzahl angepasst'); break;
@@ -2129,7 +2184,7 @@ document.addEventListener('click', async (e) => {
     }
     case 'share': shareText(recipeText(), 'Pizzateig-Rezept'); break;
     case 'share-shopping': {
-      const items = $$('.shopping li').map((li) => '• ' + li.children[0].textContent + ': ' + li.children[1].textContent);
+      const items = $$('li', t.closest('.shopping') || document).map((li) => '• ' + li.children[0].textContent + ': ' + li.children[1].textContent);
       shareText('🛒 Pizza-Einkauf\n' + items.join('\n'), 'Einkaufsliste');
       break;
     }
