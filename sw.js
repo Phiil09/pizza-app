@@ -1,6 +1,6 @@
 // Offline-Cache. Seite, Skripte und Styles kommen zuerst aus dem Netz (damit Updates sofort da sind), offline aus dem Speicher.
 // Bei jedem Update die CACHE-Version erhöhen, damit installierte Apps aktualisieren.
-const CACHE = 'impasto-v16';
+const CACHE = 'impasto-v17';
 const ASSETS = ['./', 'index.html', 'style.css', 'fonts.css', 'rechtliches.html', 'DMSans-latin.woff2', 'DMSans-latin-ext.woff2', 'Fraunces-latin.woff2', 'Fraunces-latin-ext.woff2', 'data.js', 'calc.js', 'app.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 
 self.addEventListener('install', (e) => {

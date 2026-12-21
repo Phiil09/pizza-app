@@ -7,6 +7,7 @@
 const STORE_KEY = 'impasto.state.v1';
 const RECIPES_KEY = 'impasto.recipes.v1';
 const DIARY_KEY = 'impasto.diary.v1';
+const ORDERS_KEY = 'impasto.orders.v1';
 const INTRO_KEY = 'impasto.intro.seen';
 const TIME_STEPS = [1.5, 2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20, 24, 30, 36, 42, 48, 60, 72, 84, 96];
 
@@ -463,6 +464,7 @@ function renderRechner() {
         <label class="field-label" for="conv-guests" style="display:block;margin-top:16px">Oder: Wie viele Personen essen mit?</label>
         <input class="text-input" id="conv-guests" type="number" inputmode="numeric" min="1" max="40" step="1" placeholder="z. B. 4" value="${convGuests || ''}">
         <div class="conv-out" data-out="guestOut" aria-live="polite"></div>
+        <button class="btn block ghost" style="margin-top:14px" data-action="open-orders">Bestell-Menü für deine Gäste</button>
       </div>
     </div>
     <div class="section"><button class="btn block ghost" data-action="reset-all">${ICONS.reset}Alle Einstellungen zurücksetzen</button></div>
@@ -1675,6 +1677,7 @@ function renderRezepte() {
         <p>Stell im Rechner deinen Teig ein und tippe oben rechts auf das Lesezeichen.</p>
         <button class="btn primary" style="margin-top:14px" data-action="save">Aktuellen Teig speichern</button>
       </div>
+      ${orderEntryCard()}
       ${backupHtml()}`;
     return;
   }
@@ -1696,6 +1699,7 @@ function renderRezepte() {
       </div>`;
     }).join('')}
     <button class="btn block" style="margin-top:14px" data-action="save">Aktuellen Teig speichern</button>
+    ${orderEntryCard()}
     ${backupHtml()}`;
 }
 
@@ -1961,6 +1965,277 @@ document.addEventListener('change', (e) => {
   if (e.target && e.target.id === 'backup-file') { importBackup(e.target.files && e.target.files[0]); e.target.value = ''; }
 });
 
+
+// ============================================================
+// Pizza-Bestellung: Speisekarte per Link, Bestellung per Nachricht (ohne Server)
+// ============================================================
+const DEFAULT_MENU = ['Margherita', 'Salami', 'Funghi', 'Prosciutto', 'Diavola', 'Quattro Formaggi', 'Marinara'];
+let guestMenu = null;            // gesetzt, wenn die App über einen Speisekarten-Link geöffnet wurde
+let guestCounts = {};
+let guestName = '', guestNote = '';
+
+function b64enc(obj) {
+  const bytes = new TextEncoder().encode(JSON.stringify(obj));
+  let bin = ''; bytes.forEach((b) => { bin += String.fromCharCode(b); });
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function b64dec(str) {
+  const b = str.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((str.length + 3) % 4);
+  const bin = atob(b);
+  const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+  return JSON.parse(new TextDecoder().decode(bytes));
+}
+const cleanTxt = (v, n) => String(v == null ? '' : v).replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, n);
+const cleanId = (v) => String(v || '').replace(/[^a-z0-9]/gi, '').slice(0, 14) || (Date.now().toString(36) + Math.random().toString(36).slice(2, 5));
+
+function loadOrders() {
+  const d = load(ORDERS_KEY, null);
+  if (d && d.menu && Array.isArray(d.menu.items) && Array.isArray(d.orders)) return d;
+  return { menu: { id: cleanId(''), title: 'Pizza-Abend', items: DEFAULT_MENU.map((name) => ({ name, on: true })) }, orders: [] };
+}
+function saveOrders(d) { return save(ORDERS_KEY, d); }
+
+function cleanMenu(m) {
+  if (!m || typeof m !== 'object' || !Array.isArray(m.i)) return null;
+  const items = m.i.map((x) => cleanTxt(x, 30)).filter(Boolean).slice(0, 20);
+  if (!items.length) return null;
+  return { id: cleanId(m.id), title: cleanTxt(m.t, 40) || 'Pizza-Abend', items };
+}
+function cleanOrder(o) {
+  if (!o || typeof o !== 'object' || !Array.isArray(o.o)) return null;
+  const items = o.o.map((p) => (Array.isArray(p) ? [cleanTxt(p[0], 30), Math.round(Number(p[1]))] : null))
+    .filter((p) => p && p[0] && p[1] >= 1 && p[1] <= 20).slice(0, 20);
+  if (!items.length) return null;
+  return { id: cleanId(o.id), menu: cleanId(o.m), name: cleanTxt(o.n, 30) || 'Gast', note: cleanTxt(o.x, 200), items, done: false, received: Date.now() };
+}
+
+function orderSummary(items) { return items.map(([n, c]) => `${c}× ${n}`).join(', '); }
+function appBaseUrl() { return location.origin + location.pathname; }
+
+function orderEntryCard() {
+  return `
+    <div class="section">
+      <div class="card">
+        <h3 style="margin:0 0 4px;font-size:16px">Pizza-Bestellung</h3>
+        <p style="margin:0 0 12px;color:var(--text-2);font-size:13.5px">Du bist der Pizzabäcker: Schick deiner Familie eine Speisekarte, sie wählen aus und schicken dir ihre Bestellung zurück.</p>
+        <button class="btn block" data-action="open-orders">${ICONS.open}Bestell-Menü öffnen</button>
+      </div>
+    </div>`;
+}
+
+function renderBestellung() {
+  const el = $('#view-bestellung');
+  if (guestMenu) { renderGuestOrder(el); return; }
+  const d = loadOrders();
+  const on = d.menu.items.filter((x) => x.on);
+  const open = d.orders.filter((o) => !o.done);
+  // Summe über alle offenen Bestellungen
+  const tot = {};
+  open.forEach((o) => o.items.forEach(([n, c]) => { tot[n] = (tot[n] || 0) + c; }));
+  const total = Object.values(tot).reduce((a, b) => a + b, 0);
+  el.innerHTML = `
+    <section class="hero"><h1>Pizza-<em>Bestellung</em></h1><p>Speisekarte teilen, Bestellungen sammeln.</p></section>
+
+    <div class="card">
+      <h3 style="margin:0 0 8px;font-size:17px">1 · Speisekarte</h3>
+      <label class="field-label" for="ord-title" style="display:block">Titel</label>
+      <input class="text-input" id="ord-title" maxlength="40" value="${esc(d.menu.title)}">
+      <div class="field-label" style="margin-top:12px">Was gibt es? Antippen zum An- und Abwählen</div>
+      <div class="chips">${d.menu.items.map((x, i) => `<button type="button" class="chip ${x.on ? 'on' : ''}" aria-pressed="${x.on}" data-action="ord-toggle" data-i="${i}">${esc(x.name)}</button>`).join('')}</div>
+      <div style="display:flex;gap:8px;margin-top:10px">
+        <input class="text-input" id="ord-newitem" maxlength="30" placeholder="Eigene Pizza hinzufügen" style="flex:1">
+        <button class="btn" data-action="ord-additem">Hinzufügen</button>
+      </div>
+      <button class="btn primary block" style="margin-top:12px" data-action="ord-sharemenu" ${on.length ? '' : 'disabled'}>${ICONS.share}Speisekarte teilen</button>
+      <p class="step-text" style="margin-top:8px">Der Link enthält die Speisekarte. Deine Familie öffnet ihn, wählt aus und schickt dir eine Nachricht zurück.</p>
+    </div>
+
+    <div class="card" style="margin-top:12px">
+      <h3 style="margin:0 0 8px;font-size:17px">2 · Bestellungen</h3>
+      ${total ? `
+        <div class="ord-total">
+          <b>${total} ${total === 1 ? 'Pizza' : 'Pizzen'} offen</b>
+          <div>${Object.entries(tot).map(([n, c]) => `${c}× ${esc(n)}`).join(' · ')}</div>
+          <button class="btn small tint" style="margin-top:8px" data-action="ord-tocalc" data-n="${Math.min(40, total)}">${Math.min(40, total)} im Rechner einstellen</button>
+        </div>` : '<p class="step-text">Noch keine offenen Bestellungen.</p>'}
+      ${d.orders.map((o) => `
+        <div class="ord-card ${o.done ? 'done' : ''}">
+          <div style="flex:1;min-width:0">
+            <b>${esc(o.name)}</b>
+            <div>${esc(orderSummary(o.items))}</div>
+            ${o.note ? `<div class="ord-note">„${esc(o.note)}“</div>` : ''}
+          </div>
+          <button class="btn small ${o.done ? '' : 'tint'}" data-action="ord-done" data-id="${o.id}">${o.done ? 'Wieder offen' : 'Fertig'}</button>
+          <button class="btn small ghost" data-action="ord-del" data-id="${o.id}" aria-label="Bestellung löschen">${ICONS.trash}</button>
+        </div>`).join('')}
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+        <button class="btn" data-action="ord-manual" ${on.length ? '' : 'disabled'}>Selbst eintragen</button>
+        ${d.orders.length ? '<button class="btn ghost" data-action="ord-clear">Alle löschen</button>' : ''}
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:12px">
+      <h3 style="margin:0 0 4px;font-size:17px">Bestellung einfügen</h3>
+      <p class="step-text" style="margin:0 0 8px">Auf dem iPhone öffnen sich Links in Safari statt in dieser App. Kopiere dann die ganze Nachricht deiner Familie und füge sie hier ein.</p>
+      <textarea class="text-input" id="ord-paste" rows="3" placeholder="Nachricht oder Link hier einfügen"></textarea>
+      <button class="btn block" style="margin-top:8px" data-action="ord-import">Bestellung übernehmen</button>
+    </div>`;
+}
+
+function renderGuestOrder(el) {
+  const m = guestMenu;
+  const total = Object.values(guestCounts).reduce((a, b) => a + b, 0);
+  el.innerHTML = `
+    <section class="hero"><h1><em>${esc(m.title)}</em></h1><p>Such dir deine Pizza aus.</p></section>
+    <div class="card">
+      ${m.items.map((n, i) => `
+        <div class="ord-row">
+          <span>${esc(n)}</span>
+          <div class="stepper">
+            <button type="button" data-action="ord-dec" data-i="${i}" aria-label="Eine weniger">−</button>
+            <b aria-live="polite">${guestCounts[i] || 0}</b>
+            <button type="button" data-action="ord-inc" data-i="${i}" aria-label="Eine mehr">+</button>
+          </div>
+        </div>`).join('')}
+      <label class="field-label" for="ord-name" style="display:block;margin-top:14px">Dein Name</label>
+      <input class="text-input" id="ord-name" maxlength="30" value="${esc(guestName)}" placeholder="z. B. Mama">
+      <label class="field-label" for="ord-note" style="display:block;margin-top:10px">Wunsch (optional)</label>
+      <input class="text-input" id="ord-note" maxlength="200" value="${esc(guestNote)}" placeholder="z. B. ohne Zwiebeln">
+      <button class="btn primary block" style="margin-top:14px" data-action="ord-send" ${total ? '' : 'disabled'}>${ICONS.share}Bestellung senden${total ? ` (${total})` : ''}</button>
+      <p class="step-text" style="margin-top:8px">Es öffnet sich deine Nachrichten-App. Die Bestellung geht an den Pizzabäcker, sonst nirgendwohin.</p>
+    </div>
+    <button class="btn block ghost" style="margin-top:12px" data-action="ord-leave">Zur Pizzateig-App</button>`;
+}
+
+async function importOrderObject(raw) {
+  const o = cleanOrder(raw);
+  if (!o) { toast('Das ist keine gültige Bestellung'); return false; }
+  const d = loadOrders();
+  if (d.orders.some((x) => x.id === o.id)) { toast('Diese Bestellung ist schon da'); return false; }
+  if (await confirmSheet('Bestellung übernehmen?', `<b>${esc(o.name)}</b>: ${esc(orderSummary(o.items))}${o.note ? '<br>„' + esc(o.note) + '“' : ''}`, 'Übernehmen')) {
+    d.orders.push(o);
+    if (!saveOrders(d)) { toast('Speicher voll'); return false; }
+    toast('Bestellung von ' + o.name + ' übernommen');
+    return true;
+  }
+  return false;
+}
+
+function parseOrderInput(text) {
+  const t = String(text || '');
+  const m = /order=([A-Za-z0-9_-]{8,4000})/.exec(t) || /^\s*([A-Za-z0-9_-]{12,4000})\s*$/.exec(t);
+  if (!m) return null;
+  try { return b64dec(m[1]); } catch (e) { return null; }
+}
+
+// Links beim Start und bei Änderung der Adresse auswerten
+async function handleHash() {
+  const h = location.hash || '';
+  const mm = /^#menu=([A-Za-z0-9_-]{8,4000})$/.exec(h);
+  const oo = /^#order=([A-Za-z0-9_-]{8,4000})$/.exec(h);
+  if (mm) {
+    let menu = null;
+    try { menu = cleanMenu(b64dec(mm[1])); } catch (e) { /* ungültig */ }
+    history.replaceState(null, '', location.pathname + location.search);
+    if (menu) { guestMenu = menu; guestCounts = {}; showView('bestellung'); }
+    else toast('Der Speisekarten-Link ist ungültig');
+  } else if (oo) {
+    let raw = null;
+    try { raw = b64dec(oo[1]); } catch (e) { /* ungültig */ }
+    history.replaceState(null, '', location.pathname + location.search);
+    guestMenu = null;
+    if (raw) { await importOrderObject(raw); showView('bestellung'); }
+    else toast('Der Bestell-Link ist ungültig');
+  }
+}
+window.addEventListener('hashchange', handleHash);
+
+document.addEventListener('input', (e) => {
+  const id = e.target && e.target.id;
+  if (id === 'ord-title') { const d = loadOrders(); d.menu.title = cleanTxt(e.target.value, 40) || 'Pizza-Abend'; saveOrders(d); }
+  else if (id === 'ord-name') guestName = e.target.value;
+  else if (id === 'ord-note') guestNote = e.target.value;
+});
+
+async function orderAction(act, t) {
+  const d = loadOrders();
+  switch (act) {
+    case 'open-orders': guestMenu = null; showView('bestellung'); break;
+    case 'ord-toggle': { const it = d.menu.items[Number(t.dataset.i)]; if (it) { it.on = !it.on; saveOrders(d); renderBestellung(); } break; }
+    case 'ord-additem': {
+      const inp = $('#ord-newitem'); const name = cleanTxt(inp && inp.value, 30);
+      if (!name) return;
+      if (d.menu.items.length >= 20) { toast('Mehr als 20 Sorten gehen nicht'); return; }
+      if (!d.menu.items.some((x) => x.name.toLowerCase() === name.toLowerCase())) d.menu.items.push({ name, on: true });
+      saveOrders(d); renderBestellung(); break;
+    }
+    case 'ord-sharemenu': {
+      const items = d.menu.items.filter((x) => x.on).map((x) => x.name);
+      const link = appBaseUrl() + '#menu=' + b64enc({ v: 1, id: d.menu.id, t: d.menu.title, i: items });
+      shareText(`🍕 ${d.menu.title}\nSuch dir deine Pizza aus: ${link}`, d.menu.title);
+      break;
+    }
+    case 'ord-done': { const o = d.orders.find((x) => x.id === t.dataset.id); if (o) { o.done = !o.done; saveOrders(d); renderBestellung(); } break; }
+    case 'ord-del': {
+      const o = d.orders.find((x) => x.id === t.dataset.id);
+      if (o && await confirmSheet('Bestellung löschen?', 'Die Bestellung von „' + esc(o.name) + '“ wird entfernt.', 'Löschen')) { d.orders = d.orders.filter((x) => x.id !== o.id); saveOrders(d); renderBestellung(); }
+      break;
+    }
+    case 'ord-clear':
+      if (await confirmSheet('Alle Bestellungen löschen?', 'Alle Bestellungen werden von diesem Gerät entfernt.', 'Löschen')) { d.orders = []; saveOrders(d); renderBestellung(); }
+      break;
+    case 'ord-tocalc': state.count = Math.min(40, Math.max(1, Number(t.dataset.n))); persist(); showView('rechner'); toast(state.count + ' eingestellt'); break;
+    case 'ord-import': {
+      const raw = parseOrderInput($('#ord-paste') && $('#ord-paste').value);
+      if (!raw) { toast('In dem Text steckt keine Bestellung'); return; }
+      if (await importOrderObject(raw)) renderBestellung();
+      break;
+    }
+    case 'ord-manual': openManualOrder(); break;
+    // Gast
+    case 'ord-inc': { const i = Number(t.dataset.i); guestCounts[i] = Math.min(20, (guestCounts[i] || 0) + 1); renderBestellung(); break; }
+    case 'ord-dec': { const i = Number(t.dataset.i); guestCounts[i] = Math.max(0, (guestCounts[i] || 0) - 1); renderBestellung(); break; }
+    case 'ord-send': {
+      const items = guestMenu.items.map((n, i) => [n, guestCounts[i] || 0]).filter((p) => p[1] > 0);
+      if (!items.length) return;
+      const name = cleanTxt(guestName, 30) || 'Gast';
+      const link = appBaseUrl() + '#order=' + b64enc({ v: 1, id: cleanId(''), m: guestMenu.id, n: name, x: cleanTxt(guestNote, 200), o: items });
+      shareText(`🍕 Bestellung von ${name}: ${orderSummary(items)}${guestNote ? ` (${cleanTxt(guestNote, 200)})` : ''}\n${link}`, 'Pizza-Bestellung');
+      break;
+    }
+    case 'ord-leave': guestMenu = null; showView('rechner'); break;
+  }
+}
+
+function openManualOrder() {
+  const d = loadOrders();
+  const items = d.menu.items.filter((x) => x.on);
+  const sheet = $('#sheet');
+  sheet.innerHTML = `
+    <form class="sheet-inner" method="dialog">
+      <div class="sheet-grab"></div>
+      <h2>Bestellung eintragen</h2>
+      <label class="field-label" for="mo-name" style="display:block">Name</label>
+      <input class="text-input" id="mo-name" maxlength="30" placeholder="z. B. Opa">
+      ${items.map((x, i) => `<div class="ord-row"><span>${esc(x.name)}</span><input class="text-input" style="width:84px" type="number" inputmode="numeric" min="0" max="20" value="0" data-mo="${i}" aria-label="Anzahl ${esc(x.name)}"></div>`).join('')}
+      <div class="sheet-actions">
+        <button class="btn" type="button" data-action="sheet-cancel">Abbrechen</button>
+        <button class="btn primary" value="save" type="submit">Speichern</button>
+      </div>
+    </form>`;
+  sheet.returnValue = '';
+  sheet.showModal();
+  sheet.addEventListener('close', function onClose() {
+    sheet.removeEventListener('close', onClose);
+    if (sheet.returnValue !== 'save') return;
+    const list = items.map((x, i) => [x.name, Math.min(20, Math.max(0, Math.round(Number(($(`[data-mo="${i}"]`) || {}).value) || 0)))]).filter((p) => p[1] > 0);
+    if (!list.length) { toast('Keine Pizza ausgewählt'); return; }
+    const dd = loadOrders();
+    dd.orders.push({ id: cleanId(''), menu: dd.menu.id, name: cleanTxt(($('#mo-name') || {}).value, 30) || 'Gast', note: '', items: list, done: false, received: Date.now() });
+    saveOrders(dd); renderBestellung(); toast('Eingetragen');
+  });
+}
+
 function openSaveSheet() {
   const style = currentStyle();
   const sheet = $('#sheet');
@@ -2020,13 +2295,14 @@ function showView(name) {
     t.classList.toggle('active', t.dataset.view === name);
     if (t.dataset.view === name) t.setAttribute('aria-current', 'page'); else t.removeAttribute('aria-current');
   });
-  const subs = { rechner: 'Pizzateig-Rechner', plan: 'Backplan', wissen: 'Wissen', rezepte: 'Meine Rezepte', tagebuch: 'Backtagebuch' };
+  const subs = { rechner: 'Pizzateig-Rechner', plan: 'Backplan', wissen: 'Wissen', rezepte: 'Meine Rezepte', tagebuch: 'Backtagebuch', bestellung: 'Pizza-Bestellung' };
   $('#topbar-sub').textContent = subs[name];
   if (name === 'rechner') renderRechner();
   if (name === 'plan') renderPlan();
   if (name === 'wissen') renderWissen();
   if (name === 'rezepte') renderRezepte();
   if (name === 'tagebuch') renderTagebuch();
+  if (name === 'bestellung') renderBestellung();
   window.scrollTo({ top: 0 });
 }
 
@@ -2170,6 +2446,7 @@ document.addEventListener('click', async (e) => {
     case 'count+': state.count = Math.min(40, state.count + 1); refreshDynamic(); break;
     case 'ball-auto': state.ballAuto = true; refreshDynamic(); break;
     case 'goto-plan': showView('plan'); break;
+    case 'open-orders': case 'ord-toggle': case 'ord-additem': case 'ord-sharemenu': case 'ord-done': case 'ord-del': case 'ord-clear': case 'ord-tocalc': case 'ord-import': case 'ord-manual': case 'ord-inc': case 'ord-dec': case 'ord-send': case 'ord-leave': orderAction(t.dataset.action, t); break;
     case 'sheet-cancel': { const sh = $('#sheet'); if (sh.open) sh.close('cancel'); break; }
     case 'diary-new': openDiarySheet(); break;
     case 'conv-full': state.count = Math.min(40, Math.max(1, Number(t.dataset.n))); state.ballAuto = false; state.ballWeight = Number(t.dataset.w); refreshDynamic(); toast('Menge angepasst'); break;
@@ -2218,6 +2495,8 @@ $('#sheet').addEventListener('click', (e) => { if (e.target.id === 'sheet') e.ta
 // Start
 // ============================================================
 renderRechner();
+
+handleHash();
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
   const hadController = !!navigator.serviceWorker.controller;
