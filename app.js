@@ -145,23 +145,29 @@ function compute(st = state) {
 // Illustrationen
 // ============================================================
 function styleArt(id) {
-  const leo = '<circle cx="12" cy="30" r="1.6" fill="#3b2216"/><circle cx="47" cy="22" r="1.3" fill="#3b2216"/><circle cx="40" cy="50" r="1.5" fill="#3b2216"/><circle cx="20" cy="47" r="1.1" fill="#3b2216"/>';
-  const toppings = (cx, cy) => `<circle cx="${cx - 7}" cy="${cy - 5}" r="5" fill="#f7e3b5"/><circle cx="${cx + 7}" cy="${cy + 6}" r="5.5" fill="#f7e3b5"/><circle cx="${cx + 6}" cy="${cy - 8}" r="2.6" fill="#5fae62"/><circle cx="${cx - 6}" cy="${cy + 9}" r="2.2" fill="#5fae62"/>`;
+  // Gemeinsame Bausteine: Verläufe (je Stil eigene IDs), Mozzarella-Flecken, Basilikum, Leopardenflecken.
+  const g = (n, c0, c1) => `<radialGradient id="${id}-${n}" cx="42%" cy="38%" r="75%"><stop offset="0" stop-color="${c0}"/><stop offset="1" stop-color="${c1}"/></radialGradient>`;
+  const cheese = (x, y, r) => `<ellipse cx="${x}" cy="${y}" rx="${r}" ry="${r * 0.82}" fill="#f6dc93"/><ellipse cx="${x - r * 0.25}" cy="${y - r * 0.3}" rx="${r * 0.55}" ry="${r * 0.4}" fill="#fff4cf" opacity=".9"/>`;
+  const leaf = (x, y, rot) => `<g transform="translate(${x} ${y}) rotate(${rot})"><path d="M0 -4.6 C3.4 -2.4 3.4 2.6 0 4.6 C-3.4 2.6 -3.4 -2.4 0 -4.6Z" fill="#4f9f4c"/><path d="M0 -3.6 V3.8" stroke="#2f7a34" stroke-width=".7"/></g>`;
+  const spot = (x, y, r = 1.4) => `<circle cx="${x}" cy="${y}" r="${r}" fill="#4a2a17" opacity=".85"/>`;
+  const shadow = '<ellipse cx="30" cy="55.5" rx="21" ry="2.6" fill="#000" opacity=".22"/>';
   switch (id) {
     case 'napoletana':
-      return `<svg viewBox="0 0 60 60"><circle cx="30" cy="30" r="27" fill="#e3a868"/><circle cx="30" cy="30" r="19" fill="#e0482c"/>${toppings(30, 30)}${leo}</svg>`;
+      return `<svg viewBox="0 0 60 60"><defs>${g('c', '#f3c785', '#c9833f')}${g('s', '#f0583a', '#c4321c')}</defs>${shadow}<circle cx="30" cy="29" r="27" fill="url(#napoletana-c)"/><circle cx="30" cy="29" r="19.5" fill="url(#napoletana-s)"/>${cheese(23, 24, 5.4)}${cheese(37, 33, 5.8)}${cheese(31, 20, 3.2)}${cheese(24, 37, 3.4)}${leaf(36, 22, 35)}${leaf(22, 31, -50)}${leaf(31, 40, 80)}${spot(10, 28)}${spot(49, 21)}${spot(41, 50)}${spot(17, 46, 1.1)}${spot(13, 38, 1)}${spot(50, 36, 1.1)}</svg>`;
     case 'canotto':
-      return `<svg viewBox="0 0 60 60"><circle cx="30" cy="30" r="28" fill="#e6ae70"/><circle cx="30" cy="30" r="28" fill="none" stroke="#c98545" stroke-width="1.5" stroke-dasharray="3 5"/><circle cx="30" cy="30" r="15.5" fill="#e0482c"/>${toppings(30, 30)}</svg>`;
+      return `<svg viewBox="0 0 60 60"><defs>${g('c', '#f6cd8e', '#c9833f')}${g('s', '#f0583a', '#c4321c')}</defs>${shadow}<circle cx="30" cy="29" r="28" fill="url(#canotto-c)"/><circle cx="30" cy="29" r="28" fill="none" stroke="#e8a35a" stroke-width="1.2" stroke-dasharray="1 4.5" stroke-linecap="round"/><circle cx="30" cy="29" r="16" fill="url(#canotto-s)"/>${cheese(25, 25, 4.6)}${cheese(35, 33, 4.8)}${cheese(33, 22, 2.8)}${leaf(36, 26, 30)}${leaf(24, 34, -40)}${spot(8, 26)}${spot(52, 24)}${spot(47, 46, 1.2)}${spot(14, 45, 1.1)}${spot(30, 5.5, 1.1)}</svg>`;
     case 'newyork':
-      return `<svg viewBox="0 0 60 60"><path d="M30 56 L5 10 Q30 0 55 10 Z" fill="#f0c26b"/><path d="M5 10 Q30 0 55 10 L52 15 Q30 6 8 15 Z" fill="#d99a5b"/><circle cx="24" cy="22" r="3.6" fill="#c2412a"/><circle cx="36" cy="24" r="3.6" fill="#c2412a"/><circle cx="30" cy="36" r="3.4" fill="#c2412a"/><circle cx="28" cy="15" r="3.2" fill="#c2412a"/></svg>`;
+      return `<svg viewBox="0 0 60 60"><defs><linearGradient id="newyork-a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f7d487"/><stop offset="1" stop-color="#e9b557"/></linearGradient></defs><ellipse cx="30" cy="56" rx="14" ry="2" fill="#000" opacity=".2"/><path d="M30 55 L4.5 11 Q30 -0.5 55.5 11 Z" fill="url(#newyork-a)"/><path d="M4.5 11 Q30 -0.5 55.5 11 L52.5 16.5 Q30 6 7.5 16.5 Z" fill="#d9964f"/><path d="M4.5 11 Q30 -0.5 55.5 11" fill="none" stroke="#f0b873" stroke-width="1" opacity=".7"/><circle cx="23" cy="23" r="4.4" fill="#c2412a"/><circle cx="23" cy="23" r="2.6" fill="#a8321f"/><circle cx="37" cy="24.5" r="4.4" fill="#c2412a"/><circle cx="37" cy="24.5" r="2.6" fill="#a8321f"/><circle cx="30" cy="38" r="4.2" fill="#c2412a"/><circle cx="30" cy="38" r="2.5" fill="#a8321f"/><circle cx="29" cy="15" r="3.4" fill="#c2412a"/><path d="M18 30c3 2 5 0 8 1M33 17c3 1 5 0 6-1M26 44c2 1 3 0 4 0" stroke="#fff1c4" stroke-width="1.6" stroke-linecap="round" opacity=".8"/></svg>`;
     case 'romana':
-      return `<svg viewBox="0 0 60 60"><circle cx="30" cy="30" r="27" fill="#d9965a"/><circle cx="30" cy="30" r="24.5" fill="#e0482c"/><circle cx="21" cy="24" r="4" fill="#f7e3b5"/><circle cx="38" cy="22" r="4.5" fill="#f7e3b5"/><circle cx="34" cy="39" r="4" fill="#f7e3b5"/><circle cx="20" cy="38" r="3.5" fill="#f7e3b5"/><circle cx="29" cy="30" r="2.4" fill="#5fae62"/><circle cx="44" cy="32" r="2" fill="#5fae62"/></svg>`;
+      return `<svg viewBox="0 0 60 60"><defs>${g('c', '#ecb26f', '#bd7a38')}${g('s', '#ee5636', '#c4321c')}</defs>${shadow}<circle cx="30" cy="29" r="27" fill="url(#romana-c)"/><circle cx="30" cy="29" r="24.5" fill="url(#romana-s)"/>${cheese(21, 23, 4.8)}${cheese(39, 21, 5.2)}${cheese(35, 38, 4.6)}${cheese(20, 38, 4)}${leaf(29, 30, 20)}${leaf(44, 31, -60)}${leaf(28, 14, 100)}<circle cx="30" cy="29" r="26" fill="none" stroke="#7a4420" stroke-width=".6" opacity=".4"/></svg>`;
     case 'teglia':
-      return `<svg viewBox="0 0 60 60"><rect x="3" y="12" width="54" height="36" rx="4" fill="#3b2a22"/><rect x="6" y="15" width="48" height="30" rx="2.5" fill="#e6ae70"/><rect x="9" y="18" width="42" height="24" rx="2" fill="#e0482c"/><circle cx="18" cy="25" r="3.5" fill="#f7e3b5"/><circle cx="33" cy="34" r="4" fill="#f7e3b5"/><circle cx="44" cy="24" r="3.5" fill="#f7e3b5"/><circle cx="25" cy="36" r="2" fill="#5fae62"/><circle cx="40" cy="36" r="2" fill="#5fae62"/><path d="M30 15v30" stroke="#c98545" stroke-width="1" opacity=".6"/></svg>`;
+      return `<svg viewBox="0 0 60 60"><defs><linearGradient id="teglia-m" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5a4338"/><stop offset="1" stop-color="#2d211b"/></linearGradient></defs><rect x="3" y="12" width="54" height="38" rx="4.5" fill="url(#teglia-m)"/><rect x="6" y="15" width="48" height="32" rx="3" fill="#e8b26e"/><rect x="9" y="18" width="42" height="26" rx="2.2" fill="#e8472b"/>${cheese(18, 25, 4.2)}${cheese(33, 34, 4.8)}${cheese(44, 24, 3.8)}${cheese(23, 38, 3)}${leaf(27, 23, 30)}${leaf(41, 36, -40)}${leaf(14, 38, 70)}<path d="M30 15.5v31" stroke="#c98545" stroke-width=".9" opacity=".5"/></svg>`;
     case 'detroit':
-      return `<svg viewBox="0 0 60 60"><rect x="5" y="9" width="50" height="42" rx="4" fill="#3b2a22"/><rect x="8" y="12" width="44" height="36" rx="3" fill="#8a4b23"/><rect x="11" y="15" width="38" height="30" rx="2" fill="#f2d48c"/><path d="M14 22h32M14 30h32M14 38h32" stroke="#d03f27" stroke-width="3.2" stroke-linecap="round"/><circle cx="20" cy="26" r="2.2" fill="#a8321f"/><circle cx="38" cy="34" r="2.2" fill="#a8321f"/></svg>`;
+      return `<svg viewBox="0 0 60 60"><defs><linearGradient id="detroit-m" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5a4338"/><stop offset="1" stop-color="#2d211b"/></linearGradient></defs><rect x="4" y="9" width="52" height="43" rx="4.5" fill="url(#detroit-m)"/><rect x="7" y="12" width="46" height="37" rx="3" fill="#8a4b23"/><rect x="9.5" y="14.5" width="41" height="32" rx="2.2" fill="#f4d27c"/><path d="M9.5 18h41M9.5 22h41" stroke="#b5671f" stroke-width="2.4" opacity=".55"/><path d="M14 24.5h32M14 32h32M14 39.5h32" stroke="#cf3b24" stroke-width="3.6" stroke-linecap="round"/><path d="M14 24.5h32M14 32h32M14 39.5h32" stroke="#e8573a" stroke-width="1.3" stroke-linecap="round"/><circle cx="21" cy="28" r="2" fill="#9a2e1b"/><circle cx="39" cy="35.5" r="2" fill="#9a2e1b"/></svg>`;
     case 'pfanne':
-      return `<svg viewBox="0 0 60 60"><rect x="44" y="27" width="16" height="6" rx="3" fill="#2a1d17"/><circle cx="26" cy="30" r="24" fill="#2a1d17"/><circle cx="26" cy="30" r="20" fill="#d99a5b"/><circle cx="26" cy="30" r="16" fill="#e0482c"/>${toppings(26, 30)}</svg>`;
+      return `<svg viewBox="0 0 60 60"><defs>${g('c', '#e8aa66', '#b97433')}${g('s', '#ee5636', '#c4321c')}</defs><rect x="46" y="26" width="14" height="6.5" rx="3.2" fill="#241812"/><ellipse cx="26" cy="55" rx="19" ry="2.2" fill="#000" opacity=".2"/><circle cx="26" cy="29" r="25" fill="#2a1d17"/><circle cx="26" cy="29" r="22" fill="#3d2d25"/><circle cx="26" cy="29" r="20" fill="url(#pfanne-c)"/><circle cx="26" cy="29" r="16" fill="url(#pfanne-s)"/>${cheese(21, 25, 4.4)}${cheese(31, 33, 4.6)}${cheese(30, 22, 2.6)}${leaf(32, 27, 30)}${leaf(20, 34, -50)}</svg>`;
+    case 'lahmacun':
+      return `<svg viewBox="0 0 60 60"><defs>${g('c', '#e2a35e', '#b9742f')}<radialGradient id="lahmacun-m" cx="45%" cy="40%" r="70%"><stop offset="0" stop-color="#d8512a"/><stop offset="1" stop-color="#a8321a"/></radialGradient></defs>${shadow}<ellipse cx="30" cy="29" rx="28" ry="25.5" fill="url(#lahmacun-c)"/><ellipse cx="30" cy="29" rx="25" ry="22.5" fill="url(#lahmacun-m)"/><g fill="#6e2314" opacity=".55"><circle cx="18" cy="22" r="1.6"/><circle cx="26" cy="17" r="1.3"/><circle cx="35" cy="21" r="1.7"/><circle cx="43" cy="27" r="1.4"/><circle cx="21" cy="31" r="1.5"/><circle cx="31" cy="30" r="1.8"/><circle cx="39" cy="36" r="1.5"/><circle cx="25" cy="39" r="1.4"/><circle cx="34" cy="43" r="1.3"/><circle cx="15" cy="37" r="1.2"/></g><g fill="#5fae62"><circle cx="22" cy="26" r="1.3"/><circle cx="33" cy="25" r="1.1"/><circle cx="28" cy="35" r="1.4"/><circle cx="40" cy="31" r="1.1"/><circle cx="19" cy="35" r="1"/><circle cx="36" cy="40" r="1.2"/></g><g fill="#f3a04b" opacity=".8"><circle cx="24" cy="21" r=".9"/><circle cx="38" cy="26" r=".9"/><circle cx="30" cy="41" r=".9"/></g><path d="M48 44 q6 -2 8 4 q-5 5 -10 0z" fill="#f4d94e"/><path d="M49 45 q4 -1 5 3" stroke="#fff3a8" stroke-width=".8" fill="none"/></svg>`;
     default:
       return `<svg viewBox="0 0 60 60"><circle cx="30" cy="30" r="27" fill="#e3a868"/><circle cx="30" cy="30" r="19" fill="#e0482c"/></svg>`;
   }
@@ -240,6 +246,19 @@ function pct(key, pos) {
   return ((pos - min) / (max - min) * 100).toFixed(1) + '%';
 }
 
+// "Empfohlen: 60–65 %" unter dem Regler; wird hervorgehoben, wenn der Wert außerhalb liegt.
+const REC_KEYS = { hydration: ['hydration', '%'], salt: ['salt', '%'], oil: ['oil', '%'], sugar: ['sugar', '%'], ovenTemp: ['oven', '°C'], totalHours: ['hours', 'h'] };
+function recHtml(key, v) {
+  const m = REC_KEYS[key];
+  const rec = m && RECOMMENDED[state.styleId] && RECOMMENDED[state.styleId][m[0]];
+  if (!rec) return '';
+  const [a, b] = rec;
+  const f = (n) => fmt(n, Number.isInteger(n) ? 0 : 1);
+  const text = a === b ? (a === 0 ? 'keins' : f(a) + ' ' + m[1]) : f(a) + '–' + f(b) + ' ' + m[1];
+  const outside = v < a - 1e-9 || v > b + 1e-9;
+  return `<span class="${outside ? 'out' : 'in'}">Empfohlen: ${text}${outside ? ' · dein Wert weicht ab' : ''}</span>`;
+}
+
 function rangeField(key, label, sub = '', extra = '') {
   const def = fieldDef(key);
   const v = key === 'ballWeight' ? effectiveBallWeight() : state[key];
@@ -252,6 +271,7 @@ function rangeField(key, label, sub = '', extra = '') {
         <div class="field-value" data-out="${key}">${displayValue(key, v)}</div>
       </div>
       <input type="range" id="r-${key}" data-key="${key}" min="${min}" max="${max}" step="${step}" value="${pos}" style="--p:${pct(key, pos)}">
+      <div class="rec" data-rec="${key}">${recHtml(key, v)}</div>
       ${extra}
     </div>`;
 }
@@ -427,7 +447,7 @@ function renderRechner() {
 
     <div id="result-area"></div>
     <div class="section"><button class="btn block ghost" data-action="reset-all">${ICONS.reset}Alle Einstellungen zurücksetzen</button></div>
-    <p class="foot">Impasto · dein Pizzateig-Rechner · alle Angaben sind Richtwerte – vertrau am Ende dem Fingertest.</p>
+    <p class="foot">Impasto · dein Pizzateig-Rechner · alle Angaben sind Richtwerte – vertrau am Ende dem Fingertest.<br>Empfehlungen unter den Reglern stammen aus Quellen und Rezepten und sind nicht alle mehrfach belegt.<br><a href="rechtliches.html" class="foot-link">Info & Rechtliches · Datenschutz</a></p>
   `;
   $('#view-rechner').innerHTML = html;
   refreshDynamic();
@@ -450,6 +470,8 @@ function refreshDynamic(skipKey) {
     el.style.setProperty('--p', pct(key, Number(el.value)));
     const out = $(`[data-out="${key}"]`);
     if (out) out.innerHTML = displayValue(key, v);
+    const rc = $(`[data-rec="${key}"]`);
+    if (rc) rc.innerHTML = recHtml(key, v);
   });
   const c = $('[data-out="count"]'); if (c) c.textContent = state.count;
 

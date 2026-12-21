@@ -136,7 +136,8 @@ svg { display: block; }
 }
 .style-card:active { transform: scale(.97); }
 .style-card.active { border-color: var(--tomato); background: linear-gradient(160deg, var(--tomato-soft), var(--surface) 70%); }
-.style-card .art { width: 58px; height: 58px; margin-bottom: 10px; }
+.style-card .art { width: 64px; height: 64px; margin-bottom: 8px; }
+.style-card .art svg { width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 3px 5px rgba(0,0,0,.25)); }
 .style-card .name { font-family: var(--font-display); font-weight: 600; font-size: 17px; line-height: 1.15; }
 .style-card .tag { font-size: 12.5px; color: var(--text-3); margin-top: 2px; }
 .style-desc { margin: 4px 2px 0; font-size: 14px; color: var(--text-2); }
@@ -494,3 +495,11 @@ table.mini td:last-child, table.mini th:last-child { text-align: right; }
 .rest-main b { display: block; font-size: 14.5px; font-weight: 700; line-height: 1.25; }
 .rest-main span { font-size: 12.5px; color: var(--text-3); }
 .rest-time { font-family: var(--font-display); font-weight: 600; font-size: 17px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* ---------- Empfehlung unter dem Regler ---------- */
+.rec { margin-top: 6px; font-size: 12px; line-height: 1.3; min-height: 16px; }
+.rec span { color: var(--text-3); }
+.rec span.out { color: var(--ember); }
+@media (prefers-color-scheme: light) { .rec span.out { color: var(--tomato-deep); } }
+
+.foot-link { display: inline-block; margin-top: 8px; padding: 10px 14px; color: var(--text-2); text-decoration: underline; }

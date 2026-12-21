@@ -77,6 +77,20 @@ const STYLES = [
   }
 ];
 
+// Empfohlene Bereiche je Stil (Bäckerprozent, Stunden, °C). Quellen: Ooni, Gozney, Baking Steel, King Arthur,
+// die Video-Rezepte und der Abgleich dieser Quellen. Nur zur Orientierung, kein Muss. Gut belegt sind vor allem die
+// Hydration (Napoletana, New York, Detroit, Teglia) und die Gehzeiten; Salz, Öl und Temperatur sind teils nur einfach belegt.
+const RECOMMENDED = {
+  napoletana: { hydration: [60, 65], salt: [2.5, 3], oil: [0, 0], sugar: [0, 0], oven: [400, 480], hours: [24, 72] },
+  canotto:    { hydration: [65, 75], salt: [2.5, 3], oil: [0, 0], sugar: [0, 0], oven: [400, 480], hours: [48, 72] },
+  newyork:    { hydration: [60, 65], salt: [2, 3],   oil: [1.5, 5], sugar: [1, 2], oven: [250, 300], hours: [24, 72] },
+  romana:     { hydration: [55, 60], salt: [2, 2.5], oil: [3, 5], sugar: [0, 0], oven: [280, 340], hours: [24, 48] },
+  teglia:     { hydration: [70, 80], salt: [2, 2.5], oil: [2, 4], sugar: [0, 0], oven: [240, 290], hours: [24, 72] },
+  detroit:    { hydration: [70, 80], salt: [2, 2.5], oil: [2, 3], sugar: [0, 0], oven: [240, 290], hours: [24, 48] },
+  pfanne:     { hydration: [62, 72], salt: [2, 2.5], oil: [2, 4], sugar: [0, 1], oven: [230, 280], hours: [12, 24] },
+  lahmacun:   { hydration: [50, 60], salt: [1.5, 2.4], oil: [2, 6], sugar: [0, 1], oven: [250, 300], hours: [1, 2] }
+};
+
 const OVENS = [
   { id: 'home',   name: 'Backofen',       sub: 'Blech / Gitter', temp: 250 },
   { id: 'stone',  name: 'Backofen + Stein', sub: 'Pizzastein oder Stahl', temp: 280 },
