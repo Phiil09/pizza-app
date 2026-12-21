@@ -1588,7 +1588,8 @@ function renderRezepte() {
         <h3>Noch nichts gespeichert</h3>
         <p>Stell im Rechner deinen Teig ein und tippe oben rechts auf das Lesezeichen.</p>
         <button class="btn primary" style="margin-top:14px" data-action="save">Aktuellen Teig speichern</button>
-      </div>`;
+      </div>
+      ${backupHtml()}`;
     return;
   }
   el.innerHTML = `
@@ -1608,7 +1609,8 @@ function renderRezepte() {
         </div>
       </div>`;
     }).join('')}
-    <button class="btn block" style="margin-top:14px" data-action="save">Aktuellen Teig speichern</button>`;
+    <button class="btn block" style="margin-top:14px" data-action="save">Aktuellen Teig speichern</button>
+    ${backupHtml()}`;
 }
 
 
@@ -1639,7 +1641,8 @@ function renderTagebuch() {
         <h3>Noch kein Eintrag</h3>
         <p>Nach dem Backen: Foto, Sterne und kurze Notizen. So wird die nächste Pizza besser. Die Einstellungen aus dem Rechner werden gleich mitgespeichert.</p>
         ${addBtn}
-      </div>`;
+      </div>
+      ${backupHtml()}`;
     return;
   }
   const avg = list.filter((e) => e.rating).reduce((a, e, _, arr) => a + e.rating / arr.length, 0);
@@ -1668,7 +1671,8 @@ function renderTagebuch() {
         </div>
       </article>`;
     }).join('')}
-    ${addBtn}`;
+    ${addBtn}
+    ${backupHtml()}`;
 }
 
 function openDiarySheet() {
@@ -1756,6 +1760,90 @@ document.addEventListener('change', async (e) => {
     if (pv && diaryDraft.photo) { pv.src = diaryDraft.photo; pv.hidden = false; }
     if (!diaryDraft.photo) toast('Das Foto konnte nicht gelesen werden');
   }
+});
+
+
+// ============================================================
+// Sicherung: Tagebuch und Rezepte als Datei sichern und wieder einlesen
+// ============================================================
+function backupHtml() {
+  return `
+    <div class="section">
+      <div class="card">
+        <h3 style="margin:0 0 4px;font-size:16px">Sichern & Wiederherstellen</h3>
+        <p style="margin:0 0 12px;color:var(--text-2);font-size:13.5px">Deine Einträge und Rezepte liegen nur auf diesem Gerät. Sichere sie als Datei, zum Beispiel vor einem Handywechsel.</p>
+        <div class="plan-tools">
+          <button class="btn" data-action="backup-export">${ICONS.share}Sichern</button>
+          <button class="btn" data-action="backup-import">${ICONS.open}Einlesen</button>
+        </div>
+        <input type="file" id="backup-file" accept="application/json,.json" hidden>
+      </div>
+    </div>`;
+}
+
+async function exportBackup() {
+  const data = { app: 'impasto', version: 1, exported: new Date().toISOString(), recipes: load(RECIPES_KEY, []), diary: load(DIARY_KEY, []) };
+  if (!data.recipes.length && !data.diary.length) { toast('Es gibt noch nichts zu sichern'); return; }
+  const d = new Date();
+  const name = `impasto-sicherung-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.json`;
+  const file = new File([JSON.stringify(data)], name, { type: 'application/json' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: 'Impasto Sicherung' }); return; } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  const url = URL.createObjectURL(file);
+  const a = document.createElement('a');
+  a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+  toast('Sicherung gespeichert');
+}
+
+// Eingelesene Daten werden nie blind übernommen: nur bekannte Felder, Typen prüfen, Fotos nur als JPEG-Bild.
+function cleanDiaryEntry(e) {
+  if (!e || typeof e !== 'object') return null;
+  const str = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
+  const photo = typeof e.photo === 'string' && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(e.photo) && e.photo.length < 1500000 ? e.photo : '';
+  const st = e.state && typeof e.state === 'object' && STYLES.some((x) => x.id === e.state.styleId) ? e.state : null;
+  return {
+    id: str(e.id, 30).replace(/[^a-z0-9]/gi, '') || Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+    created: Number(e.created) || Date.now(),
+    date: /^\d{4}-\d{2}-\d{2}$/.test(e.date) ? e.date : '',
+    styleId: STYLES.some((x) => x.id === e.styleId) ? e.styleId : STYLES[0].id,
+    rating: Math.min(5, Math.max(0, Math.round(Number(e.rating)) || 0)),
+    notes: str(e.notes, 600), next: str(e.next, 300), photo, state: st
+  };
+}
+function cleanRecipe(r) {
+  if (!r || typeof r !== 'object' || !r.state || typeof r.state !== 'object' || !STYLES.some((x) => x.id === r.state.styleId)) return null;
+  return {
+    id: String(r.id || '').slice(0, 30).replace(/[^a-z0-9]/gi, '') || Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+    name: String(r.name || 'Rezept').slice(0, 60), created: Number(r.created) || Date.now(), state: r.state
+  };
+}
+
+async function importBackup(file) {
+  if (!file) return;
+  if (file.size > 20 * 1024 * 1024) { toast('Die Datei ist zu groß'); return; }
+  let data;
+  try { data = JSON.parse(await file.text()); } catch (e) { toast('Das ist keine gültige Sicherung'); return; }
+  if (!data || data.app !== 'impasto' || !Array.isArray(data.recipes || []) || !Array.isArray(data.diary || [])) { toast('Das ist keine Impasto-Sicherung'); return; }
+  const diary = load(DIARY_KEY, []), recipes = load(RECIPES_KEY, []);
+  const haveD = new Set(diary.map((x) => x.id)), haveR = new Set(recipes.map((x) => x.id));
+  let nd = 0, nr = 0;
+  (data.diary || []).map(cleanDiaryEntry).filter(Boolean).forEach((e) => { if (!haveD.has(e.id)) { diary.push(e); haveD.add(e.id); nd++; } });
+  (data.recipes || []).map(cleanRecipe).filter(Boolean).forEach((r) => { if (!haveR.has(r.id)) { recipes.push(r); haveR.add(r.id); nr++; } });
+  diary.sort((a, b) => (b.created || 0) - (a.created || 0));
+  recipes.sort((a, b) => (b.created || 0) - (a.created || 0));
+  const okD = saveDiary(diary);
+  let okR = true;
+  try { localStorage.setItem(RECIPES_KEY, JSON.stringify(recipes)); } catch (e) { okR = false; }
+  if (!okD || !okR) { toast('Speicher voll – nicht alles konnte eingelesen werden'); }
+  else toast(nd + nr ? `Eingelesen: ${nd} ${nd === 1 ? 'Eintrag' : 'Einträge'}, ${nr} ${nr === 1 ? 'Rezept' : 'Rezepte'}` : 'Alles war schon vorhanden');
+  if (currentView === 'tagebuch') renderTagebuch();
+  if (currentView === 'rezepte') renderRezepte();
+}
+
+document.addEventListener('change', (e) => {
+  if (e.target && e.target.id === 'backup-file') { importBackup(e.target.files && e.target.files[0]); e.target.value = ''; }
 });
 
 function openSaveSheet() {
@@ -1959,6 +2047,8 @@ document.addEventListener('click', async (e) => {
     case 'ball-auto': state.ballAuto = true; refreshDynamic(); break;
     case 'goto-plan': showView('plan'); break;
     case 'diary-new': openDiarySheet(); break;
+    case 'backup-export': exportBackup(); break;
+    case 'backup-import': { const f = $('#backup-file'); if (f) f.click(); break; }
     case 'diary-rate': {
       const n = Number(t.dataset.n);
       if (diaryDraft) diaryDraft.rating = n;
