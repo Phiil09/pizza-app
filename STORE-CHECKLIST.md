@@ -10,7 +10,7 @@ Stand: Dezember 2026. Die App ist eine Web-App (PWA). Für die Stores wird sie i
 - [x] Hinweise zu Hitze, Hackfleisch, rohem Teig und Allergenen
 
 ## Vor der Veröffentlichung selbst erledigen
-- [ ] **Anbieterdaten** in `rechtliches.html` eintragen (Name, Anschrift, E-Mail). Ohne sie ist die App nicht veröffentlichbar. Wer geschäftsmäßig handelt (auch bei Verkauf oder Werbung), braucht ein vollständiges Impressum nach § 5 DDG. Lass das bei Zweifeln rechtlich prüfen.
+- [x] **Anbieterdaten** in `rechtliches.html` eingetragen (Philipp Kunz, Wiesau). Beachte: Die Privatadresse ist damit öffentlich sichtbar. Wer geschäftsmäßig handelt (auch bei Verkauf oder Werbung), braucht ein vollständiges Impressum nach § 5 DDG. Lass das bei Zweifeln rechtlich prüfen.
 - [ ] **Datenschutz-URL**: Die Stores verlangen eine öffentlich erreichbare Adresse. Sie lautet nach dem Hochladen: `https://phiil09.github.io/pizza-app/rechtliches.html`
 - [ ] **Entwicklerkonten**: Apple Developer Program (ca. 99 USD pro Jahr), Google Play Console (einmalig ca. 25 USD). Neue Privatkonten bei Google Play müssen vor der Veröffentlichung oft eine Testphase mit mehreren Testern durchlaufen.
 - [ ] **Markenprüfung**: Name „Impasto“ auf Markenregistern (DPMA, EUIPO) und in den Stores suchen, ob er schon vergeben ist.
