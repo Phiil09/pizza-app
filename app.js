@@ -8,9 +8,8 @@ const STORE_KEY = 'impasto.state.v1';
 const RECIPES_KEY = 'impasto.recipes.v1';
 const DIARY_KEY = 'impasto.diary.v1';
 const ORDERS_KEY = 'impasto.orders.v1';
-const INTRO_KEY = 'impasto.intro.seen';
 const TIMERS_KEY = 'impasto.timers.v1';
-const APP_VERSION = '18';
+const APP_VERSION = '19';
 const TIME_STEPS = [1.5, 2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20, 24, 30, 36, 42, 48, 60, 72, 84, 96];
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -67,7 +66,7 @@ let state = load(STORE_KEY, null);
 if (!state || !state.styleId) state = styleDefaults(STYLES[0]);
 state = Object.assign(styleDefaults(styleById(state.styleId)), state);
 
-let kbTab = 'mehl';
+let kbTab = 'hilfe';
 let currentView = 'rechner';
 let timers = {}; // stepId -> { end, total, label, finished }
 let wakeLock = null;
@@ -164,6 +163,7 @@ const ICONS = {
   share: '<svg viewBox="0 0 24 24"><path d="M12 3v12M7 8l5-5 5 5"/><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg>',
   cal: '<svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="16" rx="2"/><path d="M4 10h16M9 3v4M15 3v4M12 13v5M9.5 15.5h5"/></svg>',
   trash: '<svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>',
+  mark: '<svg viewBox="0 0 24 24"><path d="M6.5 3h11A1.5 1.5 0 0 1 19 4.5V21l-7-4.2L5 21V4.5A1.5 1.5 0 0 1 6.5 3z"/></svg>',
   open: '<svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',
   reset: '<svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.5-5.8"/><path d="M4 4v4h4"/></svg>',
   back: '<svg viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>',
@@ -333,180 +333,89 @@ function seg(key, options, value) {
 // ============================================================
 // Ansicht: Rechner
 // ============================================================
-// Einmaliger Einstieg für neue Nutzer. Der Merker liegt nur auf diesem Gerät.
-function introHtml() {
-  if (load(INTRO_KEY, false)) return '';
-  return `
-    <div class="card">
-      <div class="info">
-        <div class="info-icon ic-tip">${ICONS.tip}</div>
-        <div>
-          <h3>So funktioniert’s</h3>
-          <p>Stil und Ofen wählen, fertig ist dein Rezept. Alles Weitere kannst du anpassen, die Mengen unten rechnen live mit. Im „Backplan“ steht dann, was du wann machst.</p>
-          <div class="tip-apply"><button class="btn small tint" data-action="intro-hide">Verstanden</button></div>
-        </div>
-      </div>
-    </div>`;
-}
-
+// Der Rechner zeigt nur das Wichtigste: Stil, Anzahl, vier Kacheln und die Mengen.
+// Alle Regler liegen in Blättern, die sich über die Kacheln öffnen.
 let convFlour = '';
 let convGuests = '';
-const advOpen = { teig: false, gare: false }; // aufgeklappte Bereiche bleiben beim Neuzeichnen offen
-let heroSwap = false;
+const advOpen = {}; // aufgeklappte Bereiche bleiben beim Neuzeichnen offen
 
 function renderRechner() {
   const style = currentStyle();
-  const isRect = style.shape === 'rect';
-  const isPan = style.shape !== 'round';
-  const usesPref = state.method !== 'direkt' && state.yeast !== 'sauerteig';
-  const [, unitN] = unitsFor(style);
   const stylesScroll = $('#styles') ? $('#styles').scrollLeft : null;
 
-  const sizeFields = isRect
-    ? rangeField('panL', 'Blechlänge') + rangeField('panW', 'Blechbreite')
-    : rangeField('diameter', isPan ? 'Pfannendurchmesser' : 'Durchmesser');
-
   $('#view-rechner').innerHTML = `
-    <section class="hero home">
-      <h1>Heute wird <em>Teig</em> gemacht.</h1>
-      <p>Mengen, Hefe, Wassertemperatur und Zeitplan, passend zu deinem Ofen.</p>
-      <div class="hero-pizza ${heroSwap ? 'swap' : ''}">${styleArt(style.id)}</div>
-    </section>
+    <div class="styles" id="styles" role="group" aria-label="Pizzastil">
+      ${STYLES.map((s) => `
+        <button class="style-item ${s.id === style.id ? 'active' : ''}" data-style="${s.id}" aria-pressed="${s.id === style.id}">
+          <span class="art">${styleArt(s.id)}</span><span class="name">${s.name.replace('Pizza in ', '')}</span>
+        </button>`).join('')}
+    </div>
 
-    ${introHtml()}
-    <section class="section">
-      <div class="section-head"><span class="section-num">1</span><h2 class="section-title">Pizzastil</h2></div>
-      <div class="styles" id="styles">
-        ${STYLES.map((s) => `
-          <button class="style-card ${s.id === style.id ? 'active' : ''}" data-style="${s.id}" aria-pressed="${s.id === style.id}">
-            <span class="art" style="display:block">${styleArt(s.id)}</span>
-            <span class="name">${s.name}</span>
-            <span class="tag">${s.tag}</span>
-          </button>`).join('')}
+    <div class="dough-head">
+      <div><h1 class="${style.name.length > 11 && !style.name.includes(' ') ? 'long' : ''}">${style.name}</h1><p>${style.tag}</p></div>
+      <div class="stepper">
+        <button data-action="count-" aria-label="weniger">${ICONS.minus}</button>
+        <div class="num" aria-live="polite"><span data-out="count">${state.count}</span><small data-out="countUnit"></small></div>
+        <button data-action="count+" aria-label="mehr">${ICONS.plus}</button>
       </div>
-      <p class="style-desc">${style.desc}</p>
-    </section>
+    </div>
 
-    <section class="section">
-      <div class="section-head"><span class="section-num">2</span><h2 class="section-title">Dein Ofen</h2></div>
-      <div class="card">
-        <div class="ovens">
-          ${OVENS.map((o) => `
-            <button class="oven ${o.id === state.ovenId ? 'active' : ''}" data-oven="${o.id}" aria-pressed="${o.id === state.ovenId}">
-              <span class="t">${o.name}</span><span class="s">${o.sub}</span><span class="deg">bis ${o.temp} °C</span>
-            </button>`).join('')}
-        </div>
-        ${rangeField('ovenTemp', 'Temperatur', 'was dein Ofen wirklich schafft')}
-      </div>
-    </section>
-
-    <section class="section">
-      <div class="section-head"><span class="section-num">3</span><h2 class="section-title">Wie viel?</h2></div>
-      <div class="card">
-        <div class="row">
-          <div class="field-label">Anzahl ${unitN}<small>${isPan ? 'je ein Teigling' : 'eine Teigkugel pro Stück'}</small></div>
-          <div class="stepper">
-            <button data-action="count-" aria-label="weniger">${ICONS.minus}</button>
-            <div class="num" data-out="count" aria-live="polite">${state.count}</div>
-            <button data-action="count+" aria-label="mehr">${ICONS.plus}</button>
-          </div>
-        </div>
-        <div class="divider"></div>
-        ${sizeFields}
-        ${rangeField('ballWeight', isPan ? 'Teiggewicht' : style.id === 'lahmacun' ? 'Gewicht pro Fladen' : 'Gewicht pro Teigkugel', '',
-          `<div class="ideal-band" data-out="ballHint"></div>`)}
-      </div>
-    </section>
-
-    <section class="section">
-      <div class="section-head"><span class="section-num">4</span><h2 class="section-title">Teig</h2></div>
-      <div class="card">
-        ${rangeField('hydration', 'Hydration', 'Wasser im Verhältnis zum Mehl')}
-        <div class="divider"></div>
-        <div class="field">
-          <div class="field-top"><div class="field-label">Triebmittel</div></div>
-          ${seg('yeast', [
-            { value: 'frisch', label: 'Frischhefe', sub: 'Würfel' },
-            { value: 'trocken', label: 'Trockenhefe', sub: 'Päckchen' },
-            { value: 'sauerteig', label: 'Sauerteig', sub: 'Anstellgut' }
-          ], state.yeast)}
-        </div>
-        <div class="field">
-          <div class="field-top"><div class="field-label">Methode</div></div>
-          ${seg('method', [
-            { value: 'direkt', label: 'Direkt', sub: 'alles auf einmal' },
-            { value: 'poolish', label: 'Poolish', sub: 'flüssiger Vorteig', disabled: state.yeast === 'sauerteig' },
-            { value: 'biga', label: 'Biga', sub: 'fester Vorteig', disabled: state.yeast === 'sauerteig' }
-          ], state.yeast === 'sauerteig' ? 'direkt' : state.method)}
-          ${state.yeast === 'sauerteig' ? '<div class="ideal-band">Mit Sauerteig ist das Anstellgut selbst der Vorteig.</div>' : ''}
-        </div>
-        ${usesPref ? `
-          <div class="divider"></div>
-          ${rangeField('prefShare', state.method === 'poolish' ? 'Poolish-Anteil' : 'Biga-Anteil', 'Anteil vom Gesamtmehl',
-            `<div class="ideal-band">Üblich: <b>${state.method === 'poolish' ? '20–50 %' : '30–100 %'}</b></div>`)}
-          ${rangeField('prefHours', 'Reifezeit Vorteig')}
-          ${rangeField('prefTemp', 'Temperatur Vorteig', state.method === 'biga' ? 'klassisch 16–18 °C (kühler Raum)' : 'Raumtemperatur, oder 4 °C im Kühlschrank')}
-        ` : ''}
-        <details class="adv" ${advOpen.teig ? 'open' : ''} data-adv="teig">
-          <summary>Salz, Öl, Zucker, Kneten</summary>
-          <div class="adv-body">
-            ${rangeField('salt', 'Salz')}
-            ${rangeField('oil', 'Olivenöl')}
-            ${rangeField('sugar', 'Zucker / Honig', 'für Bräunung im Backofen')}
-            ${rangeField('waste', 'Zugabe für Reste', 'was in Schüssel und an Händen hängen bleibt')}
-            <div class="field">
-              <div class="field-top"><div class="field-label">Kneten</div></div>
-              ${seg('kneading', [{ value: 'hand', label: 'Von Hand' }, { value: 'maschine', label: 'Maschine', sub: 'Haushalt' }, { value: 'spirale', label: 'Spiralkneter', sub: 'Ooni, Profi' }], state.kneading)}
-            </div>
-            <div class="field">
-              <div class="field-top"><div class="field-label">Autolyse<small>Mehl und Wasser vorab mischen und 30 Minuten ruhen lassen. Das Kneten wird danach leichter.</small></div></div>
-              ${seg('autolyse', [{ value: '0', label: 'Aus' }, { value: '1', label: '30 Minuten', sub: 'nur Direktteig' }], state.autolyse ? '1' : '0')}
-            </div>
-            <div class="note">${style.note}</div>
-          </div>
-        </details>
-      </div>
-    </section>
-
-    <section class="section">
-      <div class="section-head"><span class="section-num">5</span><h2 class="section-title">Gare</h2><span class="section-hint">wie lange ruht der Teig?</span></div>
-      <div class="card">
-        <div class="presets" role="group" aria-label="Schnellwahl Gehzeit">
-          ${garePresets().map(([t, sub, h, f]) => `<button type="button" class="preset" data-gare="${h}|${f}"><b>${t}</b><span>${sub}</span></button>`).join('')}
-        </div>
-        ${rangeField('totalHours', 'Gesamte Gehzeit', 'vom Kneten bis zum Backen')}
-        ${rangeField('fridgeHours', 'Davon im Kühlschrank', 'kalte Gare gibt mehr Aroma')}
-        <div class="field" id="temperField">
-          <div class="field-top"><div class="field-label">Vor dem Backen aus dem Kühlschrank<small>Ooni, Gozney und Baking Steel empfehlen 2–5 Stunden. Manche Profis backen direkt kalt (nur Rundpizza).</small></div></div>
-          ${seg('temperHours', [{ value: '0', label: 'Direkt', sub: 'kalt backen', disabled: isPan }, { value: '2', label: '2 h', sub: 'im Haus' }, { value: '3', label: '3 h', sub: 'im Haus' }, { value: '5', label: '5 h', sub: 'im Haus' }], String(temperFor()))}
-        </div>
-        ${rangeField('roomTemp', 'Raumtemperatur', 'deine Küche')}
-        <div class="ferment-bar" data-out="fermentBar" aria-hidden="true"></div>
-        <div class="ferment-legend">
-          ${usesPref ? '<span><i style="background:#d9b56a"></i>Vorteig</span>' : ''}
-          <span><i style="background:#f58050"></i>Im Haus</span>
-          <span><i style="background:#6fabdf"></i>Im Kühlschrank</span>
-        </div>
-        <div class="rest-list" data-out="restList"></div>
-        <details class="adv" ${advOpen.gare ? 'open' : ''} data-adv="gare">
-          <summary>Kugeln und Kühlschrank-Temperatur</summary>
-          <div class="adv-body">
-            <div class="field" id="ballsField">
-              <div class="field-top"><div class="field-label">Wann werden die Kugeln geformt?<small>Bei langer Kaltgare formen manche erst nach der Hälfte (höchstens 24 h)</small></div></div>
-              ${seg('ballsLate', [{ value: '0', label: 'Gleich', sub: 'Kugeln gehen kalt' }, { value: '1', label: 'Nach der Hälfte', sub: 'erst ganzer Teig' }], state.ballsLate ? '1' : '0')}
-            </div>
-            ${rangeField('fridgeTemp', 'Kühlschrank', 'meist 4–6 °C')}
-          </div>
-        </details>
-      </div>
-    </section>
+    <div class="tiles">
+      ${Object.entries(PANELS).map(([id, title]) => `
+        <button class="tile" data-panel="${id}" aria-haspopup="dialog">
+          <span class="tile-label">${title}</span><span class="tile-value" data-out="tile-${id}"></span><span class="tile-sub" data-out="tilesub-${id}"></span>
+        </button>`).join('')}
+    </div>
 
     <div id="result-area"></div>
+    <p class="foot">Alle Angaben sind Richtwerte, am Ende zählt der Fingertest.<br><a href="rechtliches.html" class="foot-link">Info, Rechtliches und Datenschutz</a></p>`;
+  refreshDynamic();
+  // Beim ersten Zeichnen den aktiven Stil zeigen, danach die Position der Leiste behalten.
+  const box = $('#styles'), active = $('#styles .active');
+  if (box && stylesScroll != null) box.scrollLeft = stylesScroll;
+  if (box && active) {
+    const l = active.offsetLeft - box.offsetLeft, r = l + active.offsetWidth;
+    if (l < box.scrollLeft + 16 || r > box.scrollLeft + box.clientWidth - 16) box.scrollLeft = l - (box.clientWidth - active.offsetWidth) / 2;
+  }
+}
 
-    <section class="section">
-      <div class="card" id="converter">
-        <h3 class="card-title">Andersherum rechnen</h3>
-        <p class="card-sub">Vom Mehl oder von den Gästen zur Anzahl.</p>
+function updateTiles(r) {
+  const style = currentStyle();
+  const oven = OVENS.find((o) => o.id === state.ovenId);
+  const method = r.pref ? METHODS[state.method].name : state.yeast === 'sauerteig' ? '' : 'direkt';
+  const values = {
+    groesse: [style.shape === 'rect' ? `${state.panL} × ${state.panW} cm` : `${state.diameter} cm`, `${grams(effectiveBallWeight())} g pro ${portionName(style)}`],
+    ofen: [`${state.ovenTemp} °C`, oven ? oven.name : 'Ofen'],
+    gare: [hoursText(state.totalHours), state.fridgeHours > 0 ? `${hoursText(state.fridgeHours)} im Kühlschrank` : 'nur im Haus'],
+    teig: [`${fmt(state.hydration)} % Wasser`, YEASTS[state.yeast].name + (method ? ', ' + method : '')]
+  };
+  Object.entries(values).forEach(([id, [v, sub]]) => {
+    const a = $(`[data-out="tile-${id}"]`), b = $(`[data-out="tilesub-${id}"]`);
+    if (a) a.textContent = v;
+    if (b) b.textContent = sub;
+  });
+}
+function portionName(st) { return st.id === 'lahmacun' ? 'Fladen' : st.shape === 'round' ? 'Kugel' : 'Teigling'; }
+
+// Aufklappbare Zeile: links der Name, rechts der Wert, die Erklärung erst auf Antippen.
+function foldRow(id, title, value, body) {
+  return `<details class="fold" data-adv="${id}" ${advOpen[id] ? 'open' : ''}><summary><span class="fold-title">${title}</span>${value ? `<span class="fold-value">${value}</span>` : ''}</summary><div class="fold-body">${body}</div></details>`;
+}
+
+// ---- Einstellungs-Blätter hinter den Kacheln ----
+const PANELS = { groesse: 'Größe', ofen: 'Ofen', gare: 'Gare', teig: 'Teig' };
+let panel = null; // gerade geöffnetes Blatt
+
+function panelBody(kind) {
+  const style = currentStyle();
+  const isPan = style.shape !== 'round';
+  if (kind === 'groesse') {
+    return `
+      ${style.shape === 'rect'
+        ? rangeField('panL', 'Blechlänge') + rangeField('panW', 'Blechbreite')
+        : rangeField('diameter', isPan ? 'Pfannendurchmesser' : 'Durchmesser')}
+      ${rangeField('ballWeight', isPan ? 'Teiggewicht' : style.id === 'lahmacun' ? 'Gewicht pro Fladen' : 'Gewicht pro Teigkugel', '', '<div class="ideal-band" data-out="ballHint"></div>')}
+      <div class="folds">${foldRow('conv', 'Vom Mehl oder den Gästen ausgehen', '', `
         <div class="conv-inputs">
           <div><label class="field-label" for="conv-flour">Mehl in Gramm</label>
             <input class="text-input" id="conv-flour" type="number" inputmode="numeric" min="50" max="20000" step="10" placeholder="z. B. 600" value="${esc(convFlour)}"></div>
@@ -514,23 +423,103 @@ function renderRechner() {
             <input class="text-input" id="conv-guests" type="number" inputmode="numeric" min="1" max="40" step="1" placeholder="z. B. 4" value="${esc(convGuests)}"></div>
         </div>
         <div class="conv-out" data-out="convOut" aria-live="polite"></div>
-        <div class="conv-out" data-out="guestOut" aria-live="polite"></div>
-        <button class="btn block ghost stack" data-action="open-orders">Bestell-Menü für deine Gäste</button>
-      </div>
-    </section>
-    <p class="foot">Alle Angaben sind Richtwerte, am Ende zählt der Fingertest. Die Empfehlungen stammen aus Rezepten und Fachquellen und sind nicht alle mehrfach belegt.<br><a href="rechtliches.html" class="foot-link">Info, Rechtliches und Datenschutz</a></p>
-  `;
-  heroSwap = false;
-  refreshDynamic();
-  const pre = $('.presets'), preOn = $('.preset.active');
-  if (pre && preOn) pre.scrollLeft = preOn.offsetLeft - pre.offsetLeft - (pre.clientWidth - preOn.offsetWidth) / 2;
-  // Beim ersten Zeichnen den aktiven Stil zeigen, danach die Position des Karussells behalten.
-  const box = $('#styles'), active = $('#styles .style-card.active');
-  if (box && stylesScroll != null) box.scrollLeft = stylesScroll;
-  if (box && active) {
-    const l = active.offsetLeft - box.offsetLeft, r = l + active.offsetWidth;
-    if (l < box.scrollLeft + 16 || r > box.scrollLeft + box.clientWidth - 16) box.scrollLeft = l - (box.clientWidth - active.offsetWidth) / 2;
+        <div class="conv-out" data-out="guestOut" aria-live="polite"></div>`)}</div>`;
   }
+  if (kind === 'ofen') {
+    return `
+      <div class="ovens">
+        ${OVENS.map((o) => `
+          <button type="button" class="oven ${o.id === state.ovenId ? 'active' : ''}" data-oven="${o.id}" aria-pressed="${o.id === state.ovenId}">
+            <span class="t">${o.name}</span><span class="s">${o.sub}</span>
+          </button>`).join('')}
+      </div>
+      ${rangeField('ovenTemp', 'Temperatur', 'was dein Ofen wirklich schafft')}`;
+  }
+  if (kind === 'gare') {
+    return `
+      <div class="presets" role="group" aria-label="Schnellwahl Gehzeit">
+        ${garePresets().map(([t, sub, h, f]) => `<button type="button" class="preset" data-gare="${h}|${f}"><b>${t}</b><span>${sub}</span></button>`).join('')}
+      </div>
+      ${rangeField('totalHours', 'Gesamte Gehzeit', 'vom Kneten bis zum Backen')}
+      ${rangeField('fridgeHours', 'Davon im Kühlschrank', 'kalte Gare gibt mehr Aroma')}
+      <div class="ferment-bar" data-out="fermentBar" aria-hidden="true"></div>
+      ${rangeField('roomTemp', 'Raumtemperatur', 'deine Küche')}
+      <div class="folds">${foldRow('gare', 'Feineinstellung', '', `
+        <div class="field" id="temperField">
+          <div class="field-top"><div class="field-label">Vor dem Backen aus dem Kühlschrank<small>Ooni, Gozney und Baking Steel empfehlen 2–5 Stunden. Manche Profis backen direkt kalt (nur Rundpizza).</small></div></div>
+          ${seg('temperHours', [{ value: '0', label: 'Direkt', sub: 'kalt backen', disabled: isPan }, { value: '2', label: '2 h', sub: 'im Haus' }, { value: '3', label: '3 h', sub: 'im Haus' }, { value: '5', label: '5 h', sub: 'im Haus' }], String(temperFor()))}
+        </div>
+        <div class="field" id="ballsField">
+          <div class="field-top"><div class="field-label">Wann werden die Kugeln geformt?<small>Bei langer Kaltgare formen manche erst nach der Hälfte (höchstens 24 h).</small></div></div>
+          ${seg('ballsLate', [{ value: '0', label: 'Gleich', sub: 'Kugeln gehen kalt' }, { value: '1', label: 'Nach der Hälfte', sub: 'erst ganzer Teig' }], state.ballsLate ? '1' : '0')}
+        </div>
+        ${rangeField('fridgeTemp', 'Kühlschrank', 'meist 4–6 °C')}`)}</div>`;
+  }
+  const sour = state.yeast === 'sauerteig';
+  return `
+    ${rangeField('hydration', 'Hydration', 'Wasser im Verhältnis zum Mehl')}
+    <div class="field">
+      <div class="field-top"><div class="field-label">Triebmittel</div></div>
+      ${seg('yeast', [
+        { value: 'frisch', label: 'Frischhefe', sub: 'Würfel' },
+        { value: 'trocken', label: 'Trockenhefe', sub: 'Päckchen' },
+        { value: 'sauerteig', label: 'Sauerteig', sub: 'Anstellgut' }
+      ], state.yeast)}
+    </div>
+    ${sour ? '<p class="ideal-band">Mit Sauerteig ist das Anstellgut selbst der Vorteig.</p>' : `
+    <div class="field">
+      <div class="field-top"><div class="field-label">Methode</div></div>
+      ${seg('method', [
+        { value: 'direkt', label: 'Direkt', sub: 'alles auf einmal' },
+        { value: 'poolish', label: 'Poolish', sub: 'flüssiger Vorteig' },
+        { value: 'biga', label: 'Biga', sub: 'fester Vorteig' }
+      ], state.method)}
+    </div>`}
+    ${!sour && state.method !== 'direkt' ? `
+      ${rangeField('prefShare', state.method === 'poolish' ? 'Poolish-Anteil' : 'Biga-Anteil', 'Anteil vom Gesamtmehl',
+        `<div class="ideal-band">Üblich: <b>${state.method === 'poolish' ? '20–50 %' : '30–100 %'}</b></div>`)}
+      ${rangeField('prefHours', 'Reifezeit Vorteig')}
+      ${rangeField('prefTemp', 'Temperatur Vorteig', state.method === 'biga' ? 'klassisch 16–18 °C (kühler Raum)' : 'Raumtemperatur, oder 4 °C im Kühlschrank')}` : ''}
+    <div class="folds">
+      ${foldRow('zutaten', 'Salz, Öl, Zucker', '', `
+        ${rangeField('salt', 'Salz')}
+        ${rangeField('oil', 'Olivenöl')}
+        ${rangeField('sugar', 'Zucker / Honig', 'für Bräunung im Backofen')}
+        ${rangeField('waste', 'Zugabe für Reste', 'was in Schüssel und an Händen hängen bleibt')}`)}
+      ${foldRow('kneten', 'Kneten', '', `
+        ${seg('kneading', [{ value: 'hand', label: 'Von Hand' }, { value: 'maschine', label: 'Maschine', sub: 'Haushalt' }, { value: 'spirale', label: 'Spiralkneter', sub: 'Ooni, Profi' }], state.kneading)}
+        <div class="field">
+          <div class="field-top"><div class="field-label">Autolyse<small>Mehl und Wasser vorab mischen und 30 Minuten ruhen lassen. Das Kneten wird danach leichter.</small></div></div>
+          ${seg('autolyse', [{ value: '0', label: 'Aus' }, { value: '1', label: '30 Minuten', sub: 'nur Direktteig' }], state.autolyse ? '1' : '0')}
+        </div>`)}
+    </div>`;
+}
+
+async function openPanel(kind) {
+  if (panel || !PANELS[kind]) return;
+  await openSheet(`
+    <h2>${PANELS[kind]}</h2>
+    <div id="panel-body">${panelBody(kind)}</div>
+    <div class="panel-foot"><div class="amounts" data-out="amounts"></div><button type="button" class="btn primary" data-action="sheet-cancel">Fertig</button></div>`, () => {
+    panel = kind;
+    refreshDynamic();
+    const pre = $('.presets'), on = $('.preset.active');
+    if (pre && on) pre.scrollLeft = on.offsetLeft - pre.offsetLeft - (pre.clientWidth - on.offsetWidth) / 2;
+  });
+  panel = null;
+  const tile = $(`[data-panel="${kind}"]`);
+  if (tile) tile.focus({ preventScroll: true });
+}
+
+// Nach einer Auswahl neu zeichnen: im offenen Blatt nur dessen Inhalt, sonst den ganzen Rechner.
+function redraw() {
+  if (!panel) { renderRechner(); return; }
+  const sheet = $('#sheet'), y = sheet.scrollTop;
+  const f = document.activeElement, sel = f && f.dataset && f.dataset.set ? `[data-set="${f.dataset.set}"][data-value="${f.dataset.value}"]` : '';
+  $('#panel-body').innerHTML = panelBody(panel);
+  refreshDynamic();
+  sheet.scrollTop = y;
+  if (sel && $(sel)) $(sel).focus({ preventScroll: true });
 }
 
 // ---- Mengenumrechner: aus vorhandenem Mehl die Anzahl der Pizzen ableiten ----
@@ -554,7 +543,7 @@ function updateConverter(r) {
   const [u1, uN] = unitsFor(st);
   const lab = (k) => `${k} ${k === 1 ? u1 : uN}`;
   if (n < 1) {
-    out.innerHTML = `<p class="step-text">Das reicht noch nicht für ${st.id === 'lahmacun' ? 'einen Fladen' : 'eine Portion'}: Eine braucht etwa <b>${grams(perBall)} g</b> Mehl. Wähle oben eine kleinere Größe oder ein geringeres Gewicht.</p>`;
+    out.innerHTML = `<p class="step-text">Das reicht noch nicht für ${st.id === 'lahmacun' ? 'einen Fladen' : 'eine Portion'}: Eine braucht etwa <b>${grams(perBall)} g</b> Mehl. Wähle eine kleinere Größe oder ein geringeres Gewicht.</p>`;
     return;
   }
   const used = perBall * n;
@@ -562,8 +551,8 @@ function updateConverter(r) {
   const fullW = Math.round((F * (r.doughTotal / r.flour) / n / (1 + (state.waste || 0) / 100)) / 5) * 5; // Teigling-Gewicht, wenn das ganze Mehl aufgebraucht wird
   out.innerHTML = `
     <p class="step-text">Mit <b>${grams(F)} g</b> Mehl reicht es für <b>${lab(n)}</b> zu je ${grams(effectiveBallWeight())} g Teig. Du brauchst dafür <b>${grams(used)} g</b> Mehl${left >= 5 ? `, ${grams(left)} g bleiben übrig` : ''}.</p>
-    ${n !== state.count ? `<button class="btn small tint" data-action="conv-apply" data-n="${n}">Auf ${lab(n)} umstellen</button>` : '<p class="step-text" style="color:var(--text-3)">Das ist schon eingestellt.</p>'}
-    ${isRound && st.id !== 'lahmacun' && left >= 20 && fullW <= 480 && fullW > effectiveBallWeight() ? `<p class="step-text" style="margin-top:10px">Oder das ganze Mehl verbrauchen: ${lab(n)} zu je <b>${fullW} g</b> Teig (etwas größer oder dicker).</p><button class="btn small" data-action="conv-full" data-n="${n}" data-w="${fullW}">${n} × ${fullW} g einstellen</button>` : ''}`;
+    ${n !== state.count ? `<button type="button" class="btn small" data-action="conv-apply" data-n="${n}">Auf ${lab(n)} umstellen</button>` : '<p class="step-text" style="color:var(--text-3)">Das ist schon eingestellt.</p>'}
+    ${isRound && st.id !== 'lahmacun' && left >= 20 && fullW <= 480 && fullW > effectiveBallWeight() ? `<p class="step-text" style="margin-top:10px">Oder das ganze Mehl verbrauchen: ${lab(n)} zu je <b>${fullW} g</b> Teig (etwas größer oder dicker).</p><button type="button" class="btn small" data-action="conv-full" data-n="${n}" data-w="${fullW}">${n} × ${fullW} g einstellen</button>` : ''}`;
 }
 
 // Gäste: wie viele Pizzen (bzw. Bleche) für eine Runde? Faustregel: 1 Pizza pro Person, bei großem Hunger 1,5.
@@ -583,7 +572,7 @@ function updateGuests() {
   normal = Math.min(40, normal); big = Math.min(40, big);
   [unit1, unitN] = unitsFor(st);
   const lab = (n) => `${n} ${n === 1 ? unit1 : unitN}`;
-  const mk = (n, text) => (n === state.count ? '' : `<button class="btn small tint" data-action="conv-apply" data-n="${n}">${text}</button>`);
+  const mk = (n, text) => (n === state.count ? '' : `<button type="button" class="btn small" data-action="conv-apply" data-n="${n}">${text}</button>`);
   out.innerHTML = `
     <p class="step-text">Für <b>${g} ${g === 1 ? 'Person' : 'Personen'}</b>: <b>${lab(normal)}</b> bei normalem Hunger, <b>${lab(big)}</b> bei großem Hunger.</p>
     <div style="display:flex;gap:8px;flex-wrap:wrap">${mk(normal, lab(normal) + ' einstellen')}${big !== normal ? mk(big, lab(big) + ' einstellen') : ''}</div>`;
@@ -618,14 +607,16 @@ function refreshDynamic(skipKey) {
     const rc = $(`[data-rec="${key}"]`);
     if (rc) rc.innerHTML = recHtml(key, v);
   });
-  const c = $('[data-out="count"]'); if (c) c.textContent = state.count;
+  const c = $('[data-out="count"]'), cu = $('[data-out="countUnit"]');
+  if (c) c.textContent = state.count;
+  if (cu) cu.textContent = unitsFor(style)[state.count === 1 ? 0 : 1];
 
   const hint = $('[data-out="ballHint"]');
   if (hint) {
     const sugg = suggestedBallWeight(style, sizeObj());
     hint.innerHTML = state.ballAuto
       ? `<b>Automatisch</b> passend zur Größe berechnet`
-      : `Eigene Angabe · passend zur Größe wären ${sugg} g · <button class="link-btn" data-action="ball-auto">Auto</button>`;
+      : `Eigene Angabe · passend zur Größe wären ${sugg} g · <button type="button" class="link-btn" data-action="ball-auto">Auto</button>`;
   }
 
   const tf = $('#temperField');
@@ -638,8 +629,10 @@ function refreshDynamic(skipKey) {
   renderResult(r);
   updateConverter(r);
   updateGuests();
-  updateLivebar(r);
+  updateTiles(r);
+  updateAmounts(r);
   keepUnits($('#view-rechner'));
+  if (panel) keepUnits($('#panel-body'));
   $$('[data-gare]').forEach((b) => {
     const [h, f] = b.dataset.gare.split('|').map(Number);
     const on = presetActive(h, f);
@@ -648,32 +641,21 @@ function refreshDynamic(skipKey) {
   persist();
 }
 
-// ---- Live-Leiste: die wichtigsten Mengen über der Navigation, solange das Rezept noch nicht zu sehen ist ----
-function updateLivebar(r) {
+// Die Mengen unten im Einstellungs-Blatt: So sieht man beim Schieben sofort, was sich ändert.
+function updateAmounts(r) {
+  const el = $('[data-out="amounts"]');
+  if (!el) return;
   const y = state.yeast === 'sauerteig'
     ? [['Mehl', r.addFlour], ['Wasser', r.addWater], ['Salz', r.salt], ['Anstellgut', r.starter]]
     : [['Mehl', r.flour], ['Wasser', r.water], ['Salz', r.salt], ['Hefe', r.yeast]];
-  $('#livebar').innerHTML = y.map(([n, g]) => `<span>${grams(g)} g<small>${n}</small></span>`).join('');
-  placeLivebar();
-}
-function placeLivebar() {
-  const bar = $('#livebar'), res = $('.result');
-  let show = false;
-  if (currentView === 'rechner' && !guestMenu && res && window.scrollY > 140) show = res.getBoundingClientRect().top > window.innerHeight - 200;
-  bar.classList.toggle('show', show);
-  bar.toggleAttribute('inert', !show);
+  el.innerHTML = y.map(([n, g]) => `<span>${grams(g)} g<small>${n}</small></span>`).join('');
 }
 let scrollTick = false;
 window.addEventListener('scroll', () => {
   if (scrollTick) return;
   scrollTick = true;
-  requestAnimationFrame(() => {
-    scrollTick = false;
-    $('#topbar').classList.toggle('scrolled', window.scrollY > 6);
-    placeLivebar();
-  });
+  requestAnimationFrame(() => { scrollTick = false; $('#topbar').classList.toggle('scrolled', window.scrollY > 6); });
 }, { passive: true });
-window.addEventListener('resize', placeLivebar);
 
 // Kugeln erst nach der ersten Kaltphase formen (nur Rundpizza, ab 30 h Kühlschrank). Die erste Kaltphase dauert höchstens 24 h.
 function lateBalls(r) {
@@ -761,8 +743,6 @@ function renderFermentBar(r) {
   const bar = $('[data-out="fermentBar"]');
   if (!bar) return;
   const split = splitFor(r);
-  const rl = $('[data-out="restList"]');
-  if (rl) rl.innerHTML = restListHtml(r);
   const parts = [];
   if (r.pref) parts.push(['fb-pref', r.pref.hours, (r.pref.type === 'poolish' ? 'Poolish ' : 'Biga ') + hoursText(r.pref.hours)]);
   if (r.fridgeHours > 0) {
@@ -794,142 +774,101 @@ function yeastHint(r) {
 
 // Beim Abwiegen abgehakte Zutaten. Der Schlüssel enthält die Menge: ändert sich das Rezept, ist der Haken weg.
 const weighed = new Set();
-function ingRow(name, amount, color, meta = '', group = '') {
+function ingRow(name, amount, meta = '', group = '') {
   const key = `${group}|${name}|${grams(amount)}`;
   const on = weighed.has(key);
   return `<button type="button" class="ing ${on ? 'weighed' : ''}" data-weigh="${esc(key)}" aria-pressed="${on}">
-    <span class="ing-dot" style="background:${color}">${ICONS.check}</span>
-    <span class="ing-name">${name}</span>
+    <span class="tick">${ICONS.check}</span>
+    <span class="ing-main"><span class="ing-name">${name}</span>${meta ? `<span class="ing-meta">${meta}</span>` : ''}</span>
     <span class="ing-amount">${grams(amount)}<span class="u">g</span></span>
-    ${meta ? `<span class="ing-meta">${meta}</span>` : ''}
   </button>`;
 }
 
-const COLORS = { flour: '#f2e4c8', water: '#6fb6e8', salt: '#cfd6dc', yeast: '#e8b75a', oil: '#b7c34a', sugar: '#f0a6b8', starter: '#d9b56a' };
+function ingredientsHtml(r) {
+  const yName = YEASTS[state.yeast].name;
+  const extras = `
+    ${r.oil > 0 ? ingRow('Olivenöl', r.oil, fmt(state.oil, 1) + ' %') : ''}
+    ${r.sugar > 0 ? ingRow('Zucker / Honig', r.sugar, fmt(state.sugar, 1) + ' %') : ''}`;
+  const salt = ingRow('Salz', r.salt, fmt(state.salt, 1) + ' %');
+  if (r.pref) {
+    const pname = METHODS[r.pref.type].name;
+    return `
+      <div class="ing-title">${pname}, ${hoursText(r.pref.hours)} vorher ansetzen</div>
+      ${ingRow('Mehl', r.pref.flour, '', 'v')}
+      ${ingRow('Wasser', r.pref.water, '', 'v')}
+      ${ingRow(yName, r.pref.yeast, yeastHint({ yeastType: state.yeast, yeast: r.pref.yeast }), 'v')}
+      <div class="ing-title">Hauptteig</div>
+      ${ingRow(pname, r.pref.flour + r.pref.water + r.pref.yeast, 'der komplette, gereifte Vorteig')}
+      ${r.mainFlour >= 0.5 ? ingRow('Mehl', r.mainFlour) : ''}
+      ${r.mainWater >= 0.5 ? ingRow('Wasser', r.mainWater, `${r.waterTemp} °C`) : ''}
+      ${salt}
+      ${r.mainYeast > 0 ? ingRow(yName, r.mainYeast, 'zusätzlich, damit die Hauptgare klappt') : ''}
+      ${extras}`;
+  }
+  if (r.yeastType === 'sauerteig') {
+    return `
+      ${ingRow('Anstellgut', r.starter, fmt(r.starterPct, 0) + ' %, aktiv und aufgefrischt')}
+      ${ingRow('Mehl', r.addFlour, 'mit Anstellgut ' + grams(r.flour) + ' g')}
+      ${ingRow('Wasser', r.addWater, `${r.waterTemp} °C, mit Anstellgut ${grams(r.water)} g`)}
+      ${salt}${extras}`;
+  }
+  return `
+    ${ingRow('Mehl', r.flour)}
+    ${ingRow('Wasser', r.water, `${r.waterTemp} °C`)}
+    ${salt}
+    ${ingRow(yName, r.yeast, yeastHint(r))}
+    ${extras}`;
+}
 
 function renderResult(r) {
+  const area = $('#result-area');
+  if (!area) return;
   const style = currentStyle();
-  const yName = YEASTS[state.yeast].name;
-  const bw = effectiveBallWeight();
-  const sizeText = style.shape === 'rect' ? `${state.panL} × ${state.panW} cm` : `${state.diameter} cm`;
-
-  let ingredients = '';
-  if (r.pref) {
-    const pname = r.pref.type === 'poolish' ? 'Poolish' : 'Biga';
-    ingredients = `
-      <div class="ing-group">
-        <div class="ing-group-title">${pname} · ${hoursText(r.pref.hours)} vorher ansetzen</div>
-        ${ingRow('Mehl', r.pref.flour, COLORS.flour, '', 'v')}
-        ${ingRow('Wasser', r.pref.water, COLORS.water, '', 'v')}
-        ${ingRow(yName, r.pref.yeast, COLORS.yeast, fmt(r.pref.yeastPct * (state.yeast === 'trocken' ? 1 / 3 : 1), 2) + ' % vom Vorteig-Mehl · ' + yeastHint({ yeastType: state.yeast, yeast: r.pref.yeast }), 'v')}
-      </div>
-      <div class="ing-group">
-        <div class="ing-group-title">Hauptteig</div>
-        ${ingRow(pname, r.pref.flour + r.pref.water + r.pref.yeast, COLORS.starter, 'der komplette, gereifte Vorteig')}
-        ${r.mainFlour >= 0.5 ? ingRow('Mehl', r.mainFlour, COLORS.flour) : ''}
-        ${r.mainWater >= 0.5 ? ingRow('Wasser', r.mainWater, COLORS.water, `${r.waterTemp} °C`) : ''}
-        ${ingRow('Salz', r.salt, COLORS.salt, fmt(state.salt, 1) + ' %')}
-        ${r.mainYeast > 0 ? ingRow(yName, r.mainYeast, COLORS.yeast, 'zusätzlich, damit die Hauptgare klappt') : ''}
-        ${r.oil > 0 ? ingRow('Olivenöl', r.oil, COLORS.oil, fmt(state.oil, 1) + ' %') : ''}
-        ${r.sugar > 0 ? ingRow('Zucker / Honig', r.sugar, COLORS.sugar, fmt(state.sugar, 1) + ' %') : ''}
-      </div>`;
-  } else if (r.yeastType === 'sauerteig') {
-    ingredients = `
-      ${ingRow('Anstellgut', r.starter, COLORS.starter, fmt(r.starterPct, 0) + ' % · aktiv & aufgefrischt, 100 % Hydration')}
-      ${ingRow('Mehl', r.addFlour, COLORS.flour, 'gesamt mit Anstellgut: ' + grams(r.flour) + ' g')}
-      ${ingRow('Wasser', r.addWater, COLORS.water, `${r.waterTemp} °C · gesamt mit Anstellgut: ${grams(r.water)} g`)}
-      ${ingRow('Salz', r.salt, COLORS.salt, fmt(state.salt, 1) + ' %')}
-      ${r.oil > 0 ? ingRow('Olivenöl', r.oil, COLORS.oil, fmt(state.oil, 1) + ' %') : ''}
-      ${r.sugar > 0 ? ingRow('Zucker / Honig', r.sugar, COLORS.sugar, fmt(state.sugar, 1) + ' %') : ''}`;
-  } else {
-    ingredients = `
-      ${ingRow('Mehl', r.flour, COLORS.flour, '100 %')}
-      ${ingRow('Wasser', r.water, COLORS.water, `${fmt(state.hydration)} % · ${r.waterTemp} °C`)}
-      ${ingRow('Salz', r.salt, COLORS.salt, fmt(state.salt, 1) + ' %')}
-      ${ingRow(yName, r.yeast, COLORS.yeast, fmt(r.yeastPct, r.yeastPct < 0.1 ? 3 : 2) + ' % · ' + yeastHint(r))}
-      ${r.oil > 0 ? ingRow('Olivenöl', r.oil, COLORS.oil, fmt(state.oil, 1) + ' %') : ''}
-      ${r.sugar > 0 ? ingRow('Zucker / Honig', r.sugar, COLORS.sugar, fmt(state.sugar, 1) + ' %') : ''}`;
-  }
-
-  const solution = r.yeastSolution && !r.pref ? `
-    <div class="note"><b>Keine Feinwaage?</b> Löse 1 g ${yName} in 100 g Wasser und gib davon <b>${grams(r.yeastSolution.take)} g</b> in den Teig. Das Wasser daraus zählt zur Wassermenge, gib also entsprechend weniger Wasser zu.</div>` : '';
-
   const rec = r.flourRec;
+  const oven = OVENS.find((o) => o.id === state.ovenId);
   const wMid = (rec.w[0] + rec.w[1]) / 2;
   const meterOn = wMid < 220 ? 1 : wMid < 260 ? 2 : wMid < 300 ? 3 : wMid < 340 ? 4 : 5;
 
-  const tipsHtml = r.tips.map((t) => `
-    <div class="card tip-card">
-      <div class="info">
-        <div class="info-icon ic-tip">${ICONS.tip}</div>
-        <div>
-          <h3>${t.title}</h3><p>${t.text}</p>
-          ${t.apply ? `<div class="tip-apply"><button class="btn small tint" data-apply='${JSON.stringify(t.apply)}'>Übernehmen: ${t.applyLabel}</button></div>` : ''}
-        </div>
-      </div>
-    </div>`).join('');
-  const warnHtml = r.warnings.map((w) => `
-    <div class="card warn-card"><div class="info"><div class="info-icon ic-warn">${ICONS.warn}</div><div><h3>Achtung</h3><p>${w}</p></div></div></div>`).join('');
+  const yPct = r.pref ? r.pref.yeastPct * (state.yeast === 'trocken' ? 1 / 3 : 1) : r.yeastPct;
 
-  const bakeTxt = bakeRange(r.bake);
-  const ovenObj = OVENS.find((o) => o.id === state.ovenId);
+  const hints = [
+    ...r.warnings.map((w) => `<div class="hint warn"><h3>Achtung</h3><p>${w}</p></div>`),
+    ...r.tips.map((t) => `<div class="hint"><h3>${t.title}</h3><p>${t.text}</p>${t.apply ? `<button class="btn small" data-apply='${JSON.stringify(t.apply)}'>${t.applyLabel}</button>` : ''}</div>`)
+  ].join('');
 
-  $('#result-area').innerHTML = `
-    <section class="result" id="result" aria-label="Dein Rezept">
-      <div class="result-art">${styleArt(style.id)}</div>
-      <div class="result-eyebrow">Dein Rezept</div>
-      <div class="result-title">${state.count} × ${style.name}</div>
-      <div class="result-sub">${grams(bw)} g pro ${style.id === 'lahmacun' ? 'Fladen' : style.shape === 'round' ? 'Kugel' : 'Teigling'} · ${sizeText}<br>${hoursLong(state.totalHours)} Gare</div>
-      <div class="ingredients">${ingredients}</div>
-      <p class="ing-hint">Beim Abwiegen antippen, dann ist die Zutat abgehakt.</p>
-      ${solution}
-      <div class="stats">
-        <div class="stat"><div class="v">${fmt(state.hydration)} %</div><div class="l">Hydration</div></div>
-        <div class="stat"><div class="v">${fmt(r.doughTotal)} g</div><div class="l">Teig gesamt</div></div>
-        <div class="stat"><div class="v">${r.ddt} °C</div><div class="l">Teig nach Kneten</div></div>
-      </div>
-      <div class="result-actions">
-        <button class="btn primary" data-action="goto-plan">${ICONS.plan}Zum Backplan</button>
-        <button class="btn ghost" data-action="share">${ICONS.share}Teilen</button>
-      </div>
+  area.innerHTML = `
+    <section class="card ings" id="result" aria-label="Zutaten">${ingredientsHtml(r)}
+      <div class="ings-sum"><span>Teig gesamt</span><span>${fmt(r.doughTotal)} g</span></div>
     </section>
-    ${tipsHtml || warnHtml ? `<div class="stack">${warnHtml}${tipsHtml}</div>` : ''}
+    <div class="actions">
+      <button class="btn primary" data-action="goto-plan">Zum Backplan</button>
+      <button class="btn square" data-action="save" aria-label="Rezept speichern" title="Rezept speichern">${ICONS.mark}</button>
+      <button class="btn square" data-action="share" aria-label="Rezept teilen" title="Rezept teilen">${ICONS.share}</button>
+    </div>
+    ${hints ? `<div class="hints">${hints}</div>` : ''}
+
+    <section class="section">
+      <div class="section-head"><h2 class="section-title">So ruht der Teig</h2><button class="link-btn" data-panel="gare">Ändern</button></div>
+      <div class="card rest-list">${restListHtml(r)}</div>
+    </section>
+
     ${style.topping === 'lahmacun' ? lahmacunMassHtml() : ''}
 
-    <div class="stack">
-      <div class="card">
-        <div class="info">
-          <div class="info-icon ic-water">${ICONS.water}</div>
-          <div>
-            <h3>Wassertemperatur</h3>
-            <div class="big">${r.waterTemp} °C</div>
-            <p>${waterText(r)}</p>
-          </div>
-        </div>
+    <section class="section">
+      <div class="section-head"><h2 class="section-title">Gut zu wissen</h2></div>
+      <div class="card folds">
+        ${foldRow('wasser', 'Wassertemperatur', `${r.waterTemp} °C`, `<p>${waterText(r)}</p>`)}
+        ${foldRow('mehl', 'Welches Mehl?', `W ${rec.w[0]}–${rec.w[1]}`, `
+          <p><b>${rec.best}</b></p><p>${rec.supermarket}</p>
+          <div class="meter" aria-hidden="true">${[1, 2, 3, 4, 5].map((i) => `<span class="${i <= meterOn ? 'on' : ''}"></span>`).join('')}</div>
+          <div class="meter-labels"><span>schwach</span><span>stark</span></div>`)}
+        ${foldRow('backen', 'Backzeit', bakeRange(r.bake), `<p>Bei ${state.ovenTemp} °C im ${oven ? oven.name.replace(' + Stein', ' mit Stein') : 'Ofen'}. ${r.preheat} min vorheizen${state.ovenTemp >= 380 ? ', Stein mit dem Infrarot-Thermometer prüfen.' : ' auf höchster Stufe.'}</p>`)}
+        ${r.yeastType === 'sauerteig' ? '' : foldRow('hefe', 'Hefemenge', `${fmt(yPct, yPct < 0.1 ? 3 : 2)} %`, `
+          <p>${YEASTS[state.yeast].name} im Verhältnis zum ${r.pref ? 'Mehl im Vorteig' : 'Mehl'}, passend zu Zeit und Temperatur.</p>
+          ${r.yeastSolution && !r.pref ? `<p><b>Keine Feinwaage?</b> Löse 1 g ${YEASTS[state.yeast].name} in 100 g Wasser und gib davon <b>${grams(r.yeastSolution.take)} g</b> in den Teig. Das Wasser daraus zählt zur Wassermenge, gib also entsprechend weniger Wasser zu.</p>` : ''}`)}
+        ${foldRow('stil', `Über ${style.name}`, '', `<p>${style.desc}</p><p>${style.note}</p>`)}
       </div>
-      <div class="card">
-        <div class="info">
-          <div class="info-icon ic-flour">${ICONS.flour}</div>
-          <div style="flex:1">
-            <h3>Welches Mehl?</h3>
-            <p style="margin-bottom:4px"><b style="color:var(--text)">${rec.best}</b></p>
-            <p>${rec.supermarket}</p>
-            <div class="meter">${[1, 2, 3, 4, 5].map((i) => `<span class="${i <= meterOn ? 'on' : ''}"></span>`).join('')}</div>
-            <div class="meter-labels"><span>schwach</span><span>benötigt ca. W ${rec.w[0]}–${rec.w[1]}</span><span>stark</span></div>
-          </div>
-        </div>
-      </div>
-      <div class="card">
-        <div class="info">
-          <div class="info-icon ic-fire">${ICONS.fire}</div>
-          <div>
-            <h3>Backen</h3>
-            <div class="big">${bakeTxt}</div>
-            <p>bei ${state.ovenTemp} °C im ${ovenObj ? ovenObj.name.replace(' + Stein', ' mit Stein') : 'Ofen'}. ${r.preheat} min vorheizen${state.ovenTemp >= 380 ? ', Stein mit dem Infrarot-Thermometer prüfen.' : ' auf höchster Stufe.'}</p>
-          </div>
-        </div>
-      </div>
-    </div>`;
+    </section>`;
 }
 
 function waterText(r) {
@@ -1300,7 +1239,7 @@ function nextCardHtml(steps) {
     ${bar}
     <div class="btn-row">
       <button class="btn primary" data-action="next-show" data-id="${f.step.id}">Anleitung</button>
-      <button class="btn ghost" data-action="toggle-done" data-id="${f.step.id}">${ICONS.check}Erledigt</button>
+      <button class="btn" data-action="toggle-done" data-id="${f.step.id}">${ICONS.check}Erledigt</button>
     </div>
   </section>`;
 }
@@ -1316,9 +1255,9 @@ function stepHtml(s, focusId, last) {
         <div class="step-head">
           <button class="step-toggle" data-action="step-toggle" data-id="${s.id}" aria-expanded="${open}">
             <span class="step-title">${s.title}</span>
-            <span class="step-dur"><em>${s.phase}</em>${s.dur ? ' · ' + s.dur : ''}</span>
+            <span class="step-dur">${s.phase}${s.dur ? ', ' + s.dur : ''}</span>
           </button>
-          <button class="check" data-action="toggle-done" data-id="${s.id}" aria-label="${s.title}: erledigt" aria-pressed="${done}"><i>${ICONS.check}</i></button>
+          <button class="check" data-action="toggle-done" data-id="${s.id}" aria-label="${s.title}: erledigt" aria-pressed="${done}"><span class="tick">${ICONS.check}</span></button>
         </div>
         <div class="step-more" ${open ? '' : 'hidden'}>
           ${s.body}
@@ -1328,21 +1267,39 @@ function stepHtml(s, focusId, last) {
     </div>`;
 }
 
+let planTab = 'ablauf';     // 'ablauf' oder 'einkauf'
+let planWhenOpen = false;   // Termin ändern, obwohl der Plan schon läuft
+
 function renderPlan() {
   ensureBakeAt();
   const r = compute();
   const style = currentStyle();
   const steps = buildSteps(r);
+  const items = shoppingItems(r);
+  const missing = items.filter(([a]) => !state.done['shop|' + a]).length;
+
+  $('#view-plan').innerHTML = `
+    <div class="page-head"><h1>Backplan</h1><p>${state.count} × ${style.name}, ${hoursText(state.totalHours)} Gare${r.pref ? ' mit ' + METHODS[r.pref.type].name : ''}${state.yeast === 'sauerteig' ? ' mit Sauerteig' : ''}</p></div>
+    <div class="seg page-seg" role="group" aria-label="Ansicht im Backplan">
+      ${[['ablauf', 'Ablauf'], ['einkauf', `Einkauf${missing ? ` (${missing})` : ''}`]].map(([id, n]) => `<button type="button" class="${id === planTab ? 'active' : ''}" aria-pressed="${id === planTab}" data-plantab="${id}">${n}</button>`).join('')}
+    </div>
+    ${planTab === 'einkauf' ? shoppingHtml(items) : scheduleHtml(steps)}`;
+  keepUnits($('#view-plan'));
+  updateTimerButtons();
+}
+
+function scheduleHtml(steps) {
   const bake = bakeAtDate();
   const first = steps[0].at;
   const now = new Date();
   const started = planStarted();
-  const late = first < now && !started;
+  const late = !started && now - first > 20 * 60000; // ein paar Minuten Verspätung sind kein Problem
+  const begun = started || (first <= now && !late);
   const focus = planFocus(steps).step;
 
-  // Beim ersten Öffnen eines Plans nur den aktuellen Schritt aufklappen.
+  // Beim ersten Öffnen eines Plans nur den aktuellen Schritt aufklappen, wenn es schon losgeht.
   const planId = planKey() + state.styleId;
-  if (planOpenFor !== planId) { planOpenFor = planId; planOpen.clear(); if (focus) planOpen.add(focus.id); }
+  if (planOpenFor !== planId) { planOpenFor = planId; planOpen.clear(); planWhenOpen = false; if (focus) planOpen.add(focus.id); }
   const allOpen = steps.every((s) => planOpen.has(s.id));
 
   // nächste Termine für die Schnellauswahl; "so früh wie möglich" auf die nächste Viertelstunde gerundet
@@ -1354,6 +1311,19 @@ function renderPlan() {
     if (d > earliest) quick.push(d);
   }
   const chip = (d, label) => `<button class="chip ${Math.abs(d - bake) < 60000 ? 'on' : ''}" data-when="${d.toISOString()}">${label}</button>`;
+
+  const when = begun && !planWhenOpen ? `
+    <button class="when-row" data-action="when-open"><span>Erste Pizza im Ofen</span><b>${dayLabel(bake)}, ${clock(bake)} Uhr</b><em>Ändern</em></button>` : `
+    <div class="card">
+      <label class="field-label" for="bakeAt">Wann soll die erste Pizza in den Ofen?</label>
+      <input class="when-input" type="datetime-local" id="bakeAt" value="${toLocalInput(bake)}">
+      <div class="quick-when">${chip(soon, 'So früh wie möglich')}${quick.map((d) => chip(d, `${dayLabel(d)} 19:00`)).join('')}</div>
+      <div class="when-start ${late ? 'late' : ''}">
+        <span>${late ? 'Zu knapp, Start wäre gewesen' : begun ? 'Los ging es' : 'Du fängst an'}</span>
+        <b>${dayLabel(first)}, ${clock(first)} Uhr</b>
+        <span>${late ? 'Wähle „So früh wie möglich“ oder eine kürzere Gare.' : first > now ? relTime(first) : ''}</span>
+      </div>
+    </div>`;
 
   let day = '';
   const timeline = steps.map((s, i) => {
@@ -1368,53 +1338,19 @@ function renderPlan() {
     return head + stepHtml(s, focus && focus.id, nextLab !== lab);
   }).join('');
 
-  $('#view-plan').innerHTML = `
-    <section class="hero">
-      <h1>Dein <em>Backplan</em></h1>
-      <p>${state.count} × ${style.name} · ${hoursLong(state.totalHours)} Gare${r.pref ? ' + ' + (r.pref.type === 'poolish' ? 'Poolish' : 'Biga') : ''}${state.yeast === 'sauerteig' ? ' · Sauerteig' : ''}</p>
-    </section>
-
-    ${late ? '' : nextCardHtml(steps)}
-
-    <div class="card when-card">
-      <label class="field-label" for="bakeAt">Wann soll die erste Pizza in den Ofen?</label>
-      <input class="when-input" type="datetime-local" id="bakeAt" value="${toLocalInput(bake)}">
-      <div class="quick-when">${chip(soon, 'So früh wie möglich')}${quick.map((d) => chip(d, `${dayLabel(d)} 19:00`)).join('')}</div>
-      <div class="start-banner ${late ? 'late' : ''}">
-        <div class="info-icon ${late ? 'ic-warn' : 'ic-fire'}">${late ? ICONS.warn : ICONS.clock}</div>
-        <div>
-          <div class="lbl">${late ? 'Zu knapp, Start wäre gewesen:' : started ? 'Los ging es:' : 'Du startest:'}</div>
-          <div class="big">${dayLabel(first)}, ${clock(first)} Uhr</div>
-          <div class="lbl">${late ? 'Wähle „So früh wie möglich“ oder eine kürzere Gare.' : first > now ? relTime(first) : 'Der Plan läuft.'}</div>
-        </div>
-      </div>
-    </div>
-
+  return `
+    ${begun ? nextCardHtml(steps) : ''}
+    ${when}
     <section class="section">
-      <div class="section-head"><h2 class="section-title">Schritt für Schritt</h2><button class="link-btn section-hint" data-action="steps-all">${allOpen ? 'Alle zuklappen' : 'Alle aufklappen'}</button></div>
+      <div class="section-head"><h2 class="section-title">Schritt für Schritt</h2><button class="link-btn" data-action="steps-all">${allOpen ? 'Alle zuklappen' : 'Alle aufklappen'}</button></div>
       <div class="timeline">${timeline}</div>
     </section>
-
-    <div class="plan-tools stack">
-      <button class="btn" data-action="ics">${ICONS.cal}In Kalender</button>
-      <button class="btn" data-action="reset-done">${ICONS.reset}Haken löschen</button>
-    </div>
-    <div class="card stack">
-      <div class="row">
-        <div class="field-label">Koch-Modus<small>Der Bildschirm bleibt an. Timer klingeln nur, solange die App offen ist.</small></div>
-        <button class="switch ${cookMode ? 'on' : ''}" data-action="cookmode" role="switch" aria-checked="${cookMode}" aria-label="Koch-Modus"></button>
-      </div>
-    </div>
-
-    <section class="section">
-      <div class="section-head"><h2 class="section-title">Wo ruht der Teig?</h2></div>
-      <div class="rest-list" style="margin-top:0">${restListHtml(r)}</div>
-    </section>
-
-    ${shoppingHtml(r)}
-  `;
-  keepUnits($('#view-plan'));
-  updateTimerButtons();
+    <div class="card list section">
+      <div class="list-row"><span>Bildschirm anlassen<small>Timer klingeln nur, solange die App offen ist.</small></span>
+        <button class="switch ${cookMode ? 'on' : ''}" data-action="cookmode" role="switch" aria-checked="${cookMode}" aria-label="Bildschirm anlassen"></button></div>
+      <button class="list-row" data-action="ics"><span>In den Kalender eintragen</span>${ICONS.cal}</button>
+      <button class="list-row" data-action="reset-done"><span>Haken löschen</span>${ICONS.reset}</button>
+    </div>`;
 }
 
 // "in 3 Stunden" und "Jetzt dran" aktuell halten, ohne den ganzen Plan neu zu zeichnen.
@@ -1463,13 +1399,14 @@ function lahmacunMass() {
 function lahmacunMassHtml() {
   const m = lahmacunMass();
   return `
-    <div class="section">
-      <div class="section-head"><h2 class="section-title">Hackfleischmasse</h2><span class="section-hint">für ${state.count} Lahmacun</span></div>
-      <div class="card shopping"><ul>${m.items.map(([a, b]) => `<li><div class="shop-row"><span class="n">${a}</span><span class="amt">${b}</span></div></li>`).join('')}</ul>
-        <p class="step-text">Pro Fladen kommen etwa <b>2 Esslöffel</b> Masse drauf (ca. ${m.perFlat} g). Die Zubereitung steht im Backplan.</p>
-        <p class="step-text"><b>Geschmack:</b> Das sind die Mengen aus dem Rezept von Teichners Pizza Palace. Andere Rezepte nehmen weniger Salz (rund die Hälfte, 5–7 g auf 400 g Fleisch) und weniger Chiliflocken (2–3 g). Oregano kommt dort selten vor, Kreuzkümmel dafür öfter. Lamm ist die klassische Fleischwahl, Rind funktioniert genauso. Beim ersten Mal lieber etwas vorsichtiger würzen und eine kleine Probe braten.</p>
+    <section class="section">
+      <div class="section-head"><h2 class="section-title">Hackfleischmasse</h2><span class="section-hint">für ${state.count} Fladen</span></div>
+      <div class="card shopping"><ul>${m.items.map(([a, b]) => `<li><div class="shop-row"><span class="n">${a}</span><span class="amt">${b}</span></div></li>`).join('')}</ul></div>
+      <div class="card folds">
+        ${foldRow('masse', 'Menge und Würze', '', `<p>Pro Fladen kommen etwa <b>2 Esslöffel</b> Masse drauf (ca. ${m.perFlat} g). Die Zubereitung steht im Backplan.</p>
+        <p>Das sind die Mengen aus dem Rezept von Teichners Pizza Palace. Andere Rezepte nehmen weniger Salz (rund die Hälfte, 5–7 g auf 400 g Fleisch) und weniger Chiliflocken (2–3 g). Oregano kommt dort selten vor, Kreuzkümmel dafür öfter. Lamm ist die klassische Fleischwahl, Rind funktioniert genauso. Beim ersten Mal lieber etwas vorsichtiger würzen und eine kleine Probe braten.</p>`)}
       </div>
-    </div>`;
+    </section>`;
 }
 
 function lahmacunMassSteps() {
@@ -1510,17 +1447,13 @@ function shoppingItems(r) {
   return items;
 }
 
-function shoppingHtml(r) {
+function shoppingHtml(items) {
   return `
-    <section class="section">
-      <div class="section-head"><h2 class="section-title">Einkaufsliste</h2><span class="section-hint">für ${state.count} × ${currentStyle().name}</span></div>
-      <div class="card shopping"><ul>${shoppingItems(r).map(([a, b]) => {
-        const got = !!state.done['shop|' + a];
-        return `<li><button type="button" class="shop-row ${got ? 'got' : ''}" data-shop="${esc(a)}" aria-pressed="${got}"><span class="box">${ICONS.check}</span><span class="n">${a}</span><span class="amt">${b}</span></button></li>`;
-      }).join('')}</ul>
-        <button class="btn block ghost stack" data-action="share-shopping">${ICONS.share}Liste teilen</button>
-      </div>
-    </section>`;
+    <div class="card shopping"><ul>${items.map(([a, b]) => {
+      const got = !!state.done['shop|' + a];
+      return `<li><button type="button" class="shop-row ${got ? 'got' : ''}" data-shop="${esc(a)}" aria-pressed="${got}"><span class="tick">${ICONS.check}</span><span class="n">${a}</span><span class="amt">${b}</span></button></li>`;
+    }).join('')}</ul></div>
+    <button class="btn block stack" data-action="share-shopping">${ICONS.share}Liste teilen</button>`;
 }
 
 // ============================================================
@@ -1751,142 +1684,119 @@ async function shareText(text, title) {
 // ============================================================
 // Ansicht: Wissen
 // ============================================================
+let kbQuery = '';
+// Alle Artikel: [Thema, Überschrift, Text]
+function articles() {
+  const rows = [[4, 0], [8, 0], [12, 0], [24, 0], [24, 20], [48, 44], [72, 68]].map(([t, f]) => {
+    const room = t - f;
+    const eff = effectiveHours(room, f, 21, 4);
+    const fresh = freshYeastPct(eff) * (f > 0 ? 0.8 : 1);
+    return `<tr><td>${t} h${f ? ` <span class="muted">(${f} h kalt)</span>` : ''}</td><td>${fmt(fresh, 2)} %</td><td>${fmt(fresh / 3, 3)} %</td></tr>`;
+  }).join('');
+  return [
+    ...TROUBLESHOOTING.map((t) => ['hilfe', t.q, `<p>${t.a}</p>`]),
+    ['mehl', 'Was bedeutet der W-Wert?', `
+      <p>Der <b>W-Wert</b> beschreibt die Backkraft eines Mehls – wie viel Wasser es binden und wie lange der Kleber eine Gare durchhält. Je länger der Teig gehen soll und je mehr Wasser drin ist, desto stärker muss das Mehl sein.</p>
+      <p>Deutsche Mehltypen (405, 550, 1050) sagen nur, wie viel Mineralstoffe drin sind – <b>nicht</b> wie stark das Mehl ist. Darum lieber auf den Eiweißgehalt (Protein) auf der Packung achten: ab ca. 12 % wird es pizzatauglich für lange Gare.</p>
+      <table class="mini num">
+        <tr><th>Gare</th><th>Empfohlen</th></tr>
+        <tr><td>bis 10 h</td><td>W 180–240</td></tr>
+        <tr><td>10–24 h</td><td>W 240–290</td></tr>
+        <tr><td>24–48 h</td><td>W 280–320</td></tr>
+        <tr><td>über 48 h</td><td>W 310–360</td></tr>
+      </table>
+      <p>Ab 70 % Hydration kommen nochmal ca. 20–40 W dazu.</p>`],
+    ...FLOURS.map((f) => ['mehl', f.name, `<p class="muted">Protein ${f.protein}${f.w !== '—' ? `, ${f.w}` : ''}${f.supermarket ? ', im Supermarkt' : ''}</p><p>${f.use}</p>`]),
+    ['hefe', 'Hefe-Umrechner', `
+      <p>Trag eine Menge ein – die anderen rechnen sich mit.</p>
+      <div class="conv-grid">
+        <div><label for="cv-fresh">Frischhefe</label><input id="cv-fresh" inputmode="decimal" data-conv="fresh" value="1"></div>
+        <div><label for="cv-instant">Trockenhefe</label><input id="cv-instant" inputmode="decimal" data-conv="instant" value="0,33"></div>
+        <div><label for="cv-active">Aktiv trocken</label><input id="cv-active" inputmode="decimal" data-conv="active" value="0,4"></div>
+      </div>
+      <p>1 Würfel Frischhefe (42 g) ≈ 2 Päckchen Trockenhefe (je 7 g). In Deutschland ist Trockenhefe fast immer <b>Instant</b>-Hefe – sie kommt direkt ins Mehl oder Wasser.</p>`],
+    ['hefe', 'Wie viel Hefe für welche Zeit?', `
+      <p>Richtwerte bei 21 °C Raumtemperatur, in % vom Mehl. Der Rechner passt das automatisch an deine Temperatur an.</p>
+      <table class="mini num"><tr><th>Gare</th><th>Frisch</th><th>Trocken</th></tr>${rows}</table>
+      <p>Faustregel: Pro 7–8 °C wärmer arbeitet die Hefe etwa doppelt so schnell. Im Kühlschrank (4 °C) nur noch mit ca. einem Fünftel.</p>`],
+    ['hefe', 'Sauerteig (Lievito Madre)', `
+      <p>Statt Hefe nimmst du aktives Anstellgut (100 % Hydration, 4–8 h vorher aufgefrischt). Bei 8–12 h im Haus ca. <b>8–12 %</b> vom Mehl, bei 24–72 h mit Kühlschrank ca. <b>6–12 %</b>. Je länger und kälter die Gare, desto weniger. Das Anstellgut zählt zur Mehl- und Wassermenge – das rechnet Impasto automatisch heraus.</p>`],
+    ['gare', 'Wo ruht der Teig? Fünf Wege', `
+      <p>Fünf erprobte Neapolitaner-Rezepte aus Video-Anleitungen, jeweils mit 1 kg Mehl. Die Hefemenge sinkt, je länger und kälter der Teig ruht.</p>
+      <table class="mini">
+        <tr><th>Weg</th><th>Wo & wie lange</th></tr>
+        <tr><td><b>24 h im Haus</b><br><span class="muted">63 % Wasser, 0,1 % Frischhefe</span></td><td>18 h Stockgare im Haus, Kugeln formen, 6 h im Haus. Kein Kühlschrank.</td></tr>
+        <tr><td><b>48 h kalt</b><br><span class="muted">70 % Wasser, 0,25 % Frischhefe</span></td><td>30 min im Haus, Kugeln formen, ca. 46 h Kühlschrank, 2 h im Haus.</td></tr>
+        <tr><td><b>72 h kalt</b><br><span class="muted">70 % Wasser, 0,15 % Frischhefe</span></td><td>30 min im Haus, 24 h Kühlschrank als ganzer Teig, Kugeln formen, 48 h Kühlschrank, <b>direkt kalt backen</b>.</td></tr>
+        <tr><td><b>44–48 h kalt mit Autolyse</b><br><span class="muted">ca. 0,3 % Frischhefe</span></td><td>30 min Autolyse im Haus (Mehl + 90 % Wasser), Hefe und Salz einkneten, 15 min ruhen, 24 h ganzer Teig im Kühlschrank, Kugeln formen, 20 h Kühlschrank.</td></tr>
+        <tr><td><b>Biga (100 % vom Mehl)</b><br><span class="muted">68 % Wasser gesamt, 0,3 % + 0,1 % Hefe</span></td><td>Biga: 1 h im Haus, dann 16–48 h Kühlschrank. Hauptteig: kaltes Wasser schluckweise, Salz nach ca. 9 min, 12–16 min kneten, 15 min ruhen, Kugeln, dann 4–5 h im Haus oder bis 48 h Kühlschrank.</td></tr>
+      </table>
+      <p>Manche Profi-Rezepte backen die Kugeln direkt kalt. Ooni, Gozney, Baking Steel und Modernist Cuisine empfehlen dagegen <b>2–5 Stunden im Haus</b>, weil sich warmer Teig leichter ausziehen lässt. Dass kalte Teiglinge besser backen, ist nirgends belegt. Im Rechner wählst du es unter „Gare“, die Vorgabe sind 2 Stunden.</p>
+      <p>Zu den Hefemengen: Die Video-Rezepte nehmen etwas mehr Hefe (z. B. 0,25 % bei 48 h kalt) als die unabhängige Fachtabelle (0,10–0,15 %). Der Rechner liegt bewusst dazwischen, weil zu viel Hefe bei langer Gare zu Übergare führt.</p>`],
+    ['gare', 'Stockgare & Stückgare', `
+      <p><b>Stockgare</b> = der ganze Teig geht am Stück in der Schüssel. <b>Stückgare</b> = nach dem Portionieren gehen die einzelnen Kugeln. Ohne Kühlschrank ist eine Aufteilung von etwa 75 : 25 bewährt, z. B. 18 h Stockgare und 6 h Kugeln.</p>`],
+    ['gare', 'Kalte Gare', `
+      <p>Im Kühlschrank arbeitet die Hefe kaum, aber Enzyme bauen weiter Stärke zu Zucker ab. Ergebnis: <b>mehr Aroma, bessere Bräunung, leichter verdaulich</b>. 24–72 h sind ideal – danach baut der Teig langsam ab.</p>
+      <ul>
+        <li>Kugeln vor dem Kühlschrank formen, in luftdichte Dosen.</li>
+        <li>Vor dem Backen <b>2–3 h</b> im Haus akklimatisieren lassen, in einer kalten Küche bis zu <b>5 h</b> (Ooni). Im Rechner wählst du „2, 3 oder 5 Std.“ oder „Direkt kalt“.</li>
+      </ul>`],
+    ['gare', 'Der Fingertest', `
+      <p>Finger ca. 1 cm hineindrücken: springt sofort zurück = noch nicht bereit. <b>Langsam zurück, kleine Delle bleibt = perfekt.</b> Loch bleibt = übergangen, sofort backen.</p>`],
+    ['gare', 'Poolish', `
+      <p>Flüssiger Vorteig aus gleich viel Mehl und Wasser mit wenig Hefe, 12–24 h. Macht den Teig <b>dehnbar und aromatisch</b>, Rand besonders luftig. Typisch 20–50 % vom Mehl.</p>`],
+    ['gare', 'Biga', `
+      <p>Fester, krümeliger Vorteig mit ca. 45–50 % Wasser und etwa 0,3–0,5 % Frischhefe (vom Biga-Mehl), klassisch 16–18 h bei 18 °C oder 1 h im Haus und dann 16–48 h im Kühlschrank. Gibt <b>Kraft und ein komplexes, leicht nussiges Aroma</b>. Typisch 30–100 % vom Mehl.</p>`],
+    ['technik', 'Kneten', `
+      <ul>
+        <li>Salz erst nach Hefe und Mehl zugeben (oder nach den ersten Minuten Kneten). Salz bremst die Hefe, deshalb nicht direkt zusammen.</li>
+        <li>Von Hand 8–10 min, Maschine Stufe 1–2 für 8–10 min.</li>
+        <li><b>Fenstertest:</b> Ein Stück Teig lässt sich so dünn ziehen, dass Licht durchscheint.</li>
+        <li>Von Hand ab ca. 68 % Wasser (mit Maschine ab ca. 75 %): weniger kneten, dafür 3–4 Runden <b>Stretch & Folds</b> alle 20–30 min.</li>
+        <li>Öl erst nach 2–3 min Kneten dazu – sonst behindert es den Kleber.</li>
+        <li><b>Autolyse:</b> Mehl und etwa 90 % des Wassers grob mischen und 30 min im Haus ruhen lassen. Hefe (im Restwasser) und Salz kommen danach. Das Mehl quillt, der Kleber baut sich von selbst auf, und das Kneten wird leichter.</li>
+        <li><b>Teigtemperatur:</b> Beim Kneten entsteht Wärme. Mehrere Video-Rezepte nennen etwa 24 °C als Obergrenze. Mit langer Knetzeit deshalb kaltes Wasser nehmen.</li>
+      </ul>`],
+    ['technik', 'Kugeln formen', `
+      <p>Ränder unter die Kugel schlagen und sie mit der hohlen Hand über die Arbeitsfläche ziehen, bis die Oberfläche gespannt ist. Gute Spannung = runde Pizza und luftiger Rand.</p>`],
+    ['technik', 'Ausziehen', `
+      <p>In Grieß oder Mehl legen, von der Mitte nach außen drücken und den Rand frei lassen. Über die Handrücken drehen oder „Slap“-Technik. <b>Kein Nudelholz</b> – außer bei der dünnen Romana.</p>`],
+    ['technik', 'Backofen-Tuning', `
+      <ul>
+        <li><b>Pizzastahl</b> (6–10 mm) leitet Hitze besser als Stein – die beste Investition für den Backofen.</li>
+        <li>45–60 min auf Maximum vorheizen, Stahl auf die zweitoberste Schiene.</li>
+        <li>Letzte Minuten mit Grill – so bekommt die Oberseite Farbe.</li>
+        <li>Im Backofen 2 % Öl und 1 % Zucker/Honig in den Teig – bessere Bräunung bei niedriger Hitze.</li>
+      </ul>`],
+    ['technik', 'Pizzaofen', `
+      <ul>
+        <li>Steintemperatur zählt: 400–450 °C, mit IR-Thermometer messen.</li>
+        <li>Nach 20–30 s das erste Mal drehen, danach alle 15–20 s.</li>
+        <li>Kein Zucker, wenig oder kein Öl – verbrennt bei der Hitze.</li>
+      </ul>`]
+  ];
+}
+
 function renderWissen() {
-  const tabs = [['mehl', 'Mehl'], ['hefe', 'Hefe'], ['gare', 'Gare'], ['technik', 'Technik'], ['hilfe', 'Hilfe']];
-  let body = '';
-  if (kbTab === 'mehl') {
-    body = `
-      <div class="card kb-text">
-        <h3>Was bedeutet der W-Wert?</h3>
-        <p>Der <b>W-Wert</b> beschreibt die Backkraft eines Mehls – wie viel Wasser es binden und wie lange der Kleber eine Gare durchhält. Je länger der Teig gehen soll und je mehr Wasser drin ist, desto stärker muss das Mehl sein.</p>
-        <p>Deutsche Mehltypen (405, 550, 1050) sagen nur, wie viel Mineralstoffe drin sind – <b>nicht</b> wie stark das Mehl ist. Darum lieber auf den Eiweißgehalt (Protein) auf der Packung achten: ab ca. 12 % wird es pizzatauglich für lange Gare.</p>
-        <table class="mini num">
-          <tr><th>Gare</th><th>Empfohlen</th></tr>
-          <tr><td>bis 10 h</td><td>W 180–240</td></tr>
-          <tr><td>10–24 h</td><td>W 240–290</td></tr>
-          <tr><td>24–48 h</td><td>W 280–320</td></tr>
-          <tr><td>über 48 h</td><td>W 310–360</td></tr>
-        </table>
-        <p>Ab 70 % Hydration kommen nochmal ca. 20–40 W dazu.</p>
-      </div>
-      <div class="section-head section"><h2 class="section-title">Mehlsorten</h2></div>
-      ${FLOURS.map((f) => `
-        <div class="card flour-item">
-          <h3>${f.name}</h3>
-          <div class="specs"><span>Protein ${f.protein}</span>${f.w !== '—' ? `<span>${f.w}</span>` : ''}${f.supermarket ? '<span class="sm">Supermarkt</span>' : ''}</div>
-          <p>${f.use}</p>
-        </div>`).join('')}`;
-  } else if (kbTab === 'hefe') {
-    const rows = [[4, 0], [8, 0], [12, 0], [24, 0], [24, 20], [48, 44], [72, 68]].map(([t, f]) => {
-      const room = t - f;
-      const eff = effectiveHours(room, f, 21, 4);
-      const fresh = freshYeastPct(eff) * (f > 0 ? 0.8 : 1);
-      return `<tr><td>${t} h${f ? ` <span class="muted">(${f} h kalt)</span>` : ''}</td><td>${fmt(fresh, 2)} %</td><td>${fmt(fresh / 3, 3)} %</td></tr>`;
-    }).join('');
-    body = `
-      <div class="card kb-text">
-        <h3>Hefe-Umrechner</h3>
-        <p>Trag eine Menge ein – die anderen rechnen sich mit.</p>
-        <div class="conv-grid">
-          <div><label for="cv-fresh">Frischhefe</label><input id="cv-fresh" inputmode="decimal" data-conv="fresh" value="1"></div>
-          <div><label for="cv-instant">Trockenhefe</label><input id="cv-instant" inputmode="decimal" data-conv="instant" value="0,33"></div>
-          <div><label for="cv-active">Aktiv trocken</label><input id="cv-active" inputmode="decimal" data-conv="active" value="0,4"></div>
-        </div>
-        <p>1 Würfel Frischhefe (42 g) ≈ 2 Päckchen Trockenhefe (je 7 g). In Deutschland ist Trockenhefe fast immer <b>Instant</b>-Hefe – sie kommt direkt ins Mehl oder Wasser.</p>
-      </div>
-      <div class="card kb-text">
-        <h3>Wie viel Hefe für welche Zeit?</h3>
-        <p>Richtwerte bei 21 °C Raumtemperatur, in % vom Mehl. Der Rechner passt das automatisch an deine Temperatur an.</p>
-        <table class="mini num"><tr><th>Gare</th><th>Frisch</th><th>Trocken</th></tr>${rows}</table>
-        <p>Faustregel: Pro 7–8 °C wärmer arbeitet die Hefe etwa doppelt so schnell. Im Kühlschrank (4 °C) nur noch mit ca. einem Fünftel.</p>
-      </div>
-      <div class="card kb-text">
-        <h3>Sauerteig (Lievito Madre)</h3>
-        <p>Statt Hefe nimmst du aktives Anstellgut (100 % Hydration, 4–8 h vorher aufgefrischt). Bei 8–12 h im Haus ca. <b>8–12 %</b> vom Mehl, bei 24–72 h mit Kühlschrank ca. <b>6–12 %</b>. Je länger und kälter die Gare, desto weniger. Das Anstellgut zählt zur Mehl- und Wassermenge – das rechnet Impasto automatisch heraus.</p>
-      </div>`;
-  } else if (kbTab === 'gare') {
-    body = `
-      <div class="card kb-text">
-        <h3>Wo ruht der Teig? Fünf Wege</h3>
-        <p>Fünf erprobte Neapolitaner-Rezepte aus Video-Anleitungen, jeweils mit 1 kg Mehl. Die Hefemenge sinkt, je länger und kälter der Teig ruht.</p>
-        <table class="mini">
-          <tr><th>Weg</th><th>Wo & wie lange</th></tr>
-          <tr><td><b>24 h im Haus</b><br><span class="muted">63 % Wasser, 0,1 % Frischhefe</span></td><td>18 h Stockgare im Haus, Kugeln formen, 6 h im Haus. Kein Kühlschrank.</td></tr>
-          <tr><td><b>48 h kalt</b><br><span class="muted">70 % Wasser, 0,25 % Frischhefe</span></td><td>30 min im Haus, Kugeln formen, ca. 46 h Kühlschrank, 2 h im Haus.</td></tr>
-          <tr><td><b>72 h kalt</b><br><span class="muted">70 % Wasser, 0,15 % Frischhefe</span></td><td>30 min im Haus, 24 h Kühlschrank als ganzer Teig, Kugeln formen, 48 h Kühlschrank, <b>direkt kalt backen</b>.</td></tr>
-          <tr><td><b>44–48 h kalt mit Autolyse</b><br><span class="muted">ca. 0,3 % Frischhefe</span></td><td>30 min Autolyse im Haus (Mehl + 90 % Wasser), Hefe und Salz einkneten, 15 min ruhen, 24 h ganzer Teig im Kühlschrank, Kugeln formen, 20 h Kühlschrank.</td></tr>
-          <tr><td><b>Biga (100 % vom Mehl)</b><br><span class="muted">68 % Wasser gesamt, 0,3 % + 0,1 % Hefe</span></td><td>Biga: 1 h im Haus, dann 16–48 h Kühlschrank. Hauptteig: kaltes Wasser schluckweise, Salz nach ca. 9 min, 12–16 min kneten, 15 min ruhen, Kugeln, dann 4–5 h im Haus oder bis 48 h Kühlschrank.</td></tr>
-        </table>
-        <p>Manche Profi-Rezepte backen die Kugeln direkt kalt. Ooni, Gozney, Baking Steel und Modernist Cuisine empfehlen dagegen <b>2–5 Stunden im Haus</b>, weil sich warmer Teig leichter ausziehen lässt. Dass kalte Teiglinge besser backen, ist nirgends belegt. Im Rechner wählst du es unter „Gare“, die Vorgabe sind 2 Stunden.</p>
-        <p>Zu den Hefemengen: Die Video-Rezepte nehmen etwas mehr Hefe (z. B. 0,25 % bei 48 h kalt) als die unabhängige Fachtabelle (0,10–0,15 %). Der Rechner liegt bewusst dazwischen, weil zu viel Hefe bei langer Gare zu Übergare führt.</p>
-      </div>
-      <div class="card kb-text">
-        <h3>Stockgare & Stückgare</h3>
-        <p><b>Stockgare</b> = der ganze Teig geht am Stück in der Schüssel. <b>Stückgare</b> = nach dem Portionieren gehen die einzelnen Kugeln. Ohne Kühlschrank ist eine Aufteilung von etwa 75 : 25 bewährt, z. B. 18 h Stockgare und 6 h Kugeln.</p>
-        <h3>Kalte Gare</h3>
-        <p>Im Kühlschrank arbeitet die Hefe kaum, aber Enzyme bauen weiter Stärke zu Zucker ab. Ergebnis: <b>mehr Aroma, bessere Bräunung, leichter verdaulich</b>. 24–72 h sind ideal – danach baut der Teig langsam ab.</p>
-        <ul>
-          <li>Kugeln vor dem Kühlschrank formen, in luftdichte Dosen.</li>
-          <li>Vor dem Backen <b>2–3 h</b> im Haus akklimatisieren lassen, in einer kalten Küche bis zu <b>5 h</b> (Ooni). Im Rechner wählst du „2, 3 oder 5 Std.“ oder „Direkt kalt“.</li>
-        </ul>
-        <h3>Der Fingertest</h3>
-        <p>Finger ca. 1 cm hineindrücken: springt sofort zurück = noch nicht bereit. <b>Langsam zurück, kleine Delle bleibt = perfekt.</b> Loch bleibt = übergangen, sofort backen.</p>
-      </div>
-      <div class="card kb-text">
-        <h3>Poolish</h3>
-        <p>Flüssiger Vorteig aus gleich viel Mehl und Wasser mit wenig Hefe, 12–24 h. Macht den Teig <b>dehnbar und aromatisch</b>, Rand besonders luftig. Typisch 20–50 % vom Mehl.</p>
-        <h3>Biga</h3>
-        <p>Fester, krümeliger Vorteig mit ca. 45–50 % Wasser und etwa 0,3–0,5 % Frischhefe (vom Biga-Mehl), klassisch 16–18 h bei 18 °C oder 1 h im Haus und dann 16–48 h im Kühlschrank. Gibt <b>Kraft und ein komplexes, leicht nussiges Aroma</b>. Typisch 30–100 % vom Mehl.</p>
-      </div>`;
-  } else if (kbTab === 'technik') {
-    body = `
-      <div class="card kb-text">
-        <h3>Kneten</h3>
-        <ul>
-          <li>Salz erst nach Hefe und Mehl zugeben (oder nach den ersten Minuten Kneten). Salz bremst die Hefe, deshalb nicht direkt zusammen.</li>
-          <li>Von Hand 8–10 min, Maschine Stufe 1–2 für 8–10 min.</li>
-          <li><b>Fenstertest:</b> Ein Stück Teig lässt sich so dünn ziehen, dass Licht durchscheint.</li>
-          <li>Von Hand ab ca. 68 % Wasser (mit Maschine ab ca. 75 %): weniger kneten, dafür 3–4 Runden <b>Stretch & Folds</b> alle 20–30 min.</li>
-          <li>Öl erst nach 2–3 min Kneten dazu – sonst behindert es den Kleber.</li>
-          <li><b>Autolyse:</b> Mehl und etwa 90 % des Wassers grob mischen und 30 min im Haus ruhen lassen. Hefe (im Restwasser) und Salz kommen danach. Das Mehl quillt, der Kleber baut sich von selbst auf, und das Kneten wird leichter.</li>
-          <li><b>Teigtemperatur:</b> Beim Kneten entsteht Wärme. Mehrere Video-Rezepte nennen etwa 24 °C als Obergrenze. Mit langer Knetzeit deshalb kaltes Wasser nehmen.</li>
-        </ul>
-      </div>
-      <div class="card kb-text">
-        <h3>Kugeln formen</h3>
-        <p>Ränder unter die Kugel schlagen und sie mit der hohlen Hand über die Arbeitsfläche ziehen, bis die Oberfläche gespannt ist. Gute Spannung = runde Pizza und luftiger Rand.</p>
-      </div>
-      <div class="card kb-text">
-        <h3>Ausziehen</h3>
-        <p>In Grieß oder Mehl legen, von der Mitte nach außen drücken und den Rand frei lassen. Über die Handrücken drehen oder „Slap“-Technik. <b>Kein Nudelholz</b> – außer bei der dünnen Romana.</p>
-      </div>
-      <div class="card kb-text">
-        <h3>Backofen-Tuning</h3>
-        <ul>
-          <li><b>Pizzastahl</b> (6–10 mm) leitet Hitze besser als Stein – die beste Investition für den Backofen.</li>
-          <li>45–60 min auf Maximum vorheizen, Stahl auf die zweitoberste Schiene.</li>
-          <li>Letzte Minuten mit Grill – so bekommt die Oberseite Farbe.</li>
-          <li>Im Backofen 2 % Öl und 1 % Zucker/Honig in den Teig – bessere Bräunung bei niedriger Hitze.</li>
-        </ul>
-      </div>
-      <div class="card kb-text">
-        <h3>Pizzaofen</h3>
-        <ul>
-          <li>Steintemperatur zählt: 400–450 °C, mit IR-Thermometer messen.</li>
-          <li>Nach 20–30 s das erste Mal drehen, danach alle 15–20 s.</li>
-          <li>Kein Zucker, wenig oder kein Öl – verbrennt bei der Hitze.</li>
-        </ul>
-      </div>`;
-  } else {
-    body = `
-      <input class="text-input" type="search" id="faq-q" placeholder="Problem suchen, z. B. klebt oder Boden" aria-label="In der Hilfe suchen" autocomplete="off">
-      <div class="card faq">${TROUBLESHOOTING.map((t) => `<details><summary>${t.q}</summary><p>${t.a}</p></details>`).join('')}</div>
-      <p class="foot" id="faq-none" hidden>Dazu habe ich nichts gefunden. Probier ein kürzeres Wort.</p>`;
-  }
+  const tabs = [['hilfe', 'Probleme'], ['mehl', 'Mehl'], ['hefe', 'Hefe'], ['gare', 'Gare'], ['technik', 'Technik']];
   $('#view-wissen').innerHTML = `
-    <section class="hero"><h1>Pizza-<em>Wissen</em></h1><p>Alles, was du für einen besseren Teig wissen musst.</p></section>
+    <div class="page-head"><h1>Wissen</h1></div>
+    <input class="text-input search" type="search" id="kb-q" placeholder="Suchen, z. B. klebt oder Biga" aria-label="Im Wissen suchen" autocomplete="off" value="${esc(kbQuery)}">
     <div class="kb-tabs" role="group" aria-label="Themen">${tabs.map(([id, n]) => `<button class="${id === kbTab ? 'active' : ''}" aria-pressed="${id === kbTab}" data-kb="${id}">${n}</button>`).join('')}</div>
-    ${body}`;
+    <div class="card folds kb">${articles().map(([cat, title, html]) => `<details class="fold" data-cat="${cat}"><summary><span class="fold-title">${title}</span></summary><div class="fold-body kb-text">${html}</div></details>`).join('')}</div>
+    <p class="foot" id="kb-none" hidden>Dazu habe ich nichts gefunden. Probier ein kürzeres Wort.</p>`;
+  filterWissen();
+}
+// Ohne Suchwort zählt das gewählte Thema, mit Suchwort wird überall gesucht.
+function filterWissen() {
+  const q = kbQuery.trim().toLowerCase();
+  let hits = 0;
+  $$('.kb .fold').forEach((d) => {
+    const on = q ? d.textContent.toLowerCase().includes(q) : d.dataset.cat === kbTab;
+    d.hidden = !on; if (on) hits++;
+  });
+  $('.kb').hidden = !hits; $('#kb-none').hidden = !!hits;
+  $('.kb-tabs').classList.toggle('off', !!q);
 }
 
 // ============================================================
@@ -1902,44 +1812,47 @@ const STARTERS = [
   { name: 'Blech für alle', styleId: 'teglia', set: {} },
   { name: 'Lahmacun-Abend', styleId: 'lahmacun', set: {} }
 ];
-function startersHtml() {
+// Umschalter oben in der Sammlung: Rezepte und Tagebuch teilen sich einen Reiter.
+let lastCollection = 'rezepte';
+function collectionHead(current) {
   return `
-    <section class="section">
-      <div class="section-head"><h2 class="section-title">Schnell loslegen</h2></div>
-      <div class="starters">
-        ${STARTERS.map((x, i) => {
-          const st = styleById(x.styleId);
-          const h = x.set.totalHours ?? st.total, f = x.set.fridgeHours ?? st.fridge;
-          return `<button class="starter" data-starter="${i}"><span class="art">${styleArt(st.id)}</span><b>${x.name}</b><span class="s">${st.name}<br>${hoursText(h)} ${f > 0 ? 'mit Kühlschrank' : 'im Haus'}</span></button>`;
-        }).join('')}
-      </div>
-    </section>`;
+    <div class="page-head"><h1>Sammlung</h1></div>
+    <div class="seg page-seg" role="group" aria-label="Sammlung">
+      ${[['rezepte', 'Rezepte'], ['tagebuch', 'Tagebuch']].map(([id, n]) => `<button type="button" class="${id === current ? 'active' : ''}" aria-pressed="${id === current}" data-goto="${id}">${n}</button>`).join('')}
+    </div>`;
 }
+const localNote = '<p class="foot">Rezepte und Tagebuch liegen nur auf diesem Gerät.<br><button class="foot-link" data-action="settings">Sichern oder einlesen</button></p>';
 
 function renderRezepte() {
   const recipes = load(RECIPES_KEY, []);
   $('#view-rezepte').innerHTML = `
-    <section class="hero"><h1>Meine <em>Rezepte</em></h1><p>${recipes.length ? `${recipes.length} gespeichert. Tippen lädt das Rezept in den Rechner.` : 'Deine Lieblingseinstellungen auf einen Tipp.'}</p></section>
-    ${recipes.length ? recipes.map((rc) => {
+    ${collectionHead('rezepte')}
+    ${recipes.length ? `<div class="card list">${recipes.map((rc) => {
       const st = styleById(rc.state.styleId);
       return `
-      <div class="card recipe">
+      <div class="recipe">
         <button class="recipe-main" data-load="${rc.id}">
           <span class="art">${styleArt(st.id)}</span>
-          <span class="tx"><h3>${esc(rc.name)}</h3><p>${fmt(rc.state.count)} × ${st.name} · ${fmt(rc.state.hydration)} % · ${hoursText(Number(rc.state.totalHours))}<br>${(YEASTS[rc.state.yeast] || YEASTS.frisch).name}</p></span>
+          <span class="tx"><b>${esc(rc.name)}</b><small>${fmt(rc.state.count)} × ${st.name}, ${hoursText(Number(rc.state.totalHours))}, ${(YEASTS[rc.state.yeast] || YEASTS.frisch).name}</small></span>
         </button>
         <button class="quiet-btn" data-del="${rc.id}" aria-label="${esc(rc.name)} löschen">${ICONS.trash}</button>
       </div>`;
-    }).join('') : `
-      <div class="card empty">
-        <div class="art">${styleArt('napoletana')}</div>
-        <h3>Noch nichts gespeichert</h3>
-        <p>Stell im Rechner deinen Teig ein und tippe oben auf das Lesezeichen.</p>
-      </div>`}
-    <button class="btn block stack ${recipes.length ? '' : 'primary'}" data-action="save">Aktuellen Teig speichern</button>
-    ${startersHtml()}
-    ${orderEntryCard()}
-    ${backupHtml()}`;
+    }).join('')}</div>` : '<p class="lead">Noch kein eigenes Rezept. Stell im Rechner deinen Teig ein und speichere ihn hier.</p>'}
+    <button class="btn block stack" data-action="save">${ICONS.plus}Aktuellen Teig speichern</button>
+
+    <section class="section">
+      <div class="section-head"><h2 class="section-title">Schnell loslegen</h2></div>
+      <div class="card list">${STARTERS.map((x, i) => {
+        const st = styleById(x.styleId);
+        const h = x.set.totalHours ?? st.total, f = x.set.fridgeHours ?? st.fridge;
+        return `<button class="recipe-main" data-starter="${i}"><span class="art">${styleArt(st.id)}</span><span class="tx"><b>${x.name}</b><small>${st.name}, ${hoursText(h)} ${f > 0 ? 'mit Kühlschrank' : 'im Haus'}</small></span></button>`;
+      }).join('')}</div>
+    </section>
+
+    <section class="section">
+      <div class="card list"><button class="list-row" data-action="open-orders"><span>Pizza-Bestellung<small>Speisekarte an die Familie schicken und Bestellungen sammeln</small></span>${ICONS.open}</button></div>
+    </section>
+    ${localNote}`;
 }
 
 
@@ -1963,8 +1876,9 @@ function renderTagebuch() {
   const rated = list.filter((e) => e.rating);
   const avg = rated.reduce((a, e) => a + e.rating, 0) / (rated.length || 1);
   $('#view-tagebuch').innerHTML = `
-    <section class="hero"><h1>Mein <em>Backtagebuch</em></h1><p>${list.length ? `${list.length} ${list.length === 1 ? 'Eintrag' : 'Einträge'}${rated.length ? `, im Schnitt ${fmt(avg, 1)} von 5 Sternen` : ''}` : 'Halte fest, wie dein Teig geworden ist.'}</p></section>
-    ${list.length ? `<button class="btn primary block" data-action="diary-new" style="margin-bottom:14px">${ICONS.plus}Neuer Eintrag</button>` : ''}
+    ${collectionHead('tagebuch')}
+    ${list.length ? `<button class="btn primary block" data-action="diary-new">${ICONS.plus}Neuer Eintrag</button>
+    <p class="lead">${list.length} ${list.length === 1 ? 'Eintrag' : 'Einträge'}${rated.length ? `, im Schnitt ${fmt(avg, 1)} von 5 Sternen` : ''}</p>` : ''}
     ${list.length ? list.map((e) => {
       const st = styleById(e.styleId);
       const s = e.state || {};
@@ -1993,7 +1907,7 @@ function renderTagebuch() {
         <p>Foto, Sterne und kurze Notizen nach dem Backen. Die Einstellungen aus dem Rechner werden gleich mitgespeichert.</p>
         <button class="btn primary" data-action="diary-new">${ICONS.plus}Ersten Eintrag anlegen</button>
       </div>`}
-    ${backupHtml()}`;
+    ${localNote}`;
 }
 
 async function openDiarySheet() {
@@ -2081,20 +1995,6 @@ document.addEventListener('change', async (e) => {
 // ============================================================
 // Sicherung: Tagebuch und Rezepte als Datei sichern und wieder einlesen
 // ============================================================
-function backupHtml() {
-  return `
-    <section class="section">
-      <div class="card">
-        <h3 class="card-title">Sichern und Einlesen</h3>
-        <p class="card-sub">Rezepte und Tagebuch liegen nur auf diesem Gerät. Sichere sie als Datei, zum Beispiel vor einem Handywechsel.</p>
-        <div class="plan-tools stack">
-          <button class="btn" data-action="backup-export">${ICONS.share}Sichern</button>
-          <button class="btn" data-action="backup-import">${ICONS.open}Einlesen</button>
-        </div>
-      </div>
-    </section>`;
-}
-
 async function exportBackup() {
   const data = { app: 'impasto', version: 1, exported: new Date().toISOString(), recipes: load(RECIPES_KEY, []), diary: load(DIARY_KEY, []) };
   if (!data.recipes.length && !data.diary.length) { toast('Es gibt noch nichts zu sichern'); return; }
@@ -2237,17 +2137,6 @@ function cleanOrder(o) {
 function orderSummary(items) { return items.map(([n, c]) => `${c}× ${n}`).join(', '); }
 function appBaseUrl() { return location.origin + location.pathname; }
 
-function orderEntryCard() {
-  return `
-    <section class="section">
-      <div class="card">
-        <h3 class="card-title">Pizza-Bestellung</h3>
-        <p class="card-sub">Du bist der Pizzabäcker: Schick eine Speisekarte herum, und alle schicken dir ihre Bestellung zurück.</p>
-        <button class="btn block stack" data-action="open-orders">Bestell-Menü öffnen</button>
-      </div>
-    </section>`;
-}
-
 function renderBestellung() {
   const el = $('#view-bestellung');
   if (guestMenu) { renderGuestOrder(el); return; }
@@ -2259,8 +2148,8 @@ function renderBestellung() {
   open.forEach((o) => o.items.forEach(([n, c]) => { tot[n] = (tot[n] || 0) + c; }));
   const total = Object.values(tot).reduce((a, b) => a + b, 0);
   el.innerHTML = `
-    <button class="back-btn" data-action="goto-rezepte">${ICONS.back}Rezepte</button>
-    <section class="hero"><h1>Pizza-<em>Bestellung</em></h1><p>Speisekarte teilen, Bestellungen sammeln.</p></section>
+    <button class="back-btn" data-action="goto-rezepte">${ICONS.back}Sammlung</button>
+    <div class="page-head"><h1>Pizza-Bestellung</h1><p>Speisekarte teilen, Bestellungen sammeln.</p></div>
 
     <div class="card">
       <h3 class="card-title">Speisekarte</h3>
@@ -2282,7 +2171,7 @@ function renderBestellung() {
         <div class="ord-total">
           <b>${total} ${total === 1 ? 'Pizza' : 'Pizzen'} offen</b>
           <div>${Object.entries(tot).map(([n, c]) => `${c}× ${esc(n)}`).join(' · ')}</div>
-          <button class="btn small tint" style="margin-top:8px" data-action="ord-tocalc" data-n="${Math.min(40, total)}">${Math.min(40, total)} im Rechner einstellen</button>
+          <button class="btn small" style="margin-top:8px" data-action="ord-tocalc" data-n="${Math.min(40, total)}">${Math.min(40, total)} im Rechner einstellen</button>
         </div>` : '<p class="step-text">Noch keine offenen Bestellungen.</p>'}
       ${d.orders.map((o) => `
         <div class="ord-card ${o.done ? 'done' : ''}">
@@ -2291,12 +2180,12 @@ function renderBestellung() {
             <div>${esc(orderSummary(o.items))}</div>
             ${o.note ? `<div class="ord-note">„${esc(o.note)}“</div>` : ''}
           </div>
-          <button class="btn small ${o.done ? '' : 'tint'}" data-action="ord-done" data-id="${o.id}">${o.done ? 'Offen' : 'Fertig'}</button>
+          <button class="btn small" data-action="ord-done" data-id="${o.id}">${o.done ? 'Offen' : 'Fertig'}</button>
           <button class="quiet-btn" data-action="ord-del" data-id="${o.id}" aria-label="Bestellung von ${esc(o.name)} löschen">${ICONS.trash}</button>
         </div>`).join('')}
       <div class="btn-row">
         <button class="btn" data-action="ord-manual" ${on.length ? '' : 'disabled'}>Selbst eintragen</button>
-        ${d.orders.length ? '<button class="btn ghost" data-action="ord-clear">Alle löschen</button>' : ''}
+        ${d.orders.length ? '<button class="btn" data-action="ord-clear">Alle löschen</button>' : ''}
       </div>
     </div>
 
@@ -2312,7 +2201,7 @@ function renderGuestOrder(el) {
   const m = guestMenu;
   const total = Object.values(guestCounts).reduce((a, b) => a + b, 0);
   el.innerHTML = `
-    <section class="hero"><h1><em>${esc(m.title)}</em></h1><p>Such dir deine Pizza aus.</p></section>
+    <div class="page-head"><h1>${esc(m.title)}</h1><p>Such dir deine Pizza aus.</p></div>
     <div class="card">
       ${m.items.map((n, i) => `
         <div class="ord-row">
@@ -2330,7 +2219,7 @@ function renderGuestOrder(el) {
       <button class="btn primary block" data-action="ord-send" ${total ? '' : 'disabled'}>${ICONS.share}Bestellung senden${total ? ` (${total})` : ''}</button>
       <p class="step-text">Es öffnet sich deine Nachrichten-App. Die Bestellung geht an den Pizzabäcker, sonst nirgendwohin.</p>
     </div>
-    <button class="btn block ghost stack" data-action="ord-leave">Zur Pizzateig-App</button>`;
+    <button class="btn block stack" data-action="ord-leave">Zur Pizzateig-App</button>`;
 }
 
 async function importOrderObject(raw) {
@@ -2462,7 +2351,7 @@ async function openManualOrder() {
 let sheetDone = Promise.resolve();
 // Öffnet das Blatt und liefert den Wert des gedrückten Knopfs ('' oder 'cancel' beim Abbrechen).
 // Die Dialoge laufen strikt nacheinander: Der nächste öffnet erst, wenn das Schließen des vorigen ganz durch ist.
-function openSheet(inner) {
+function openSheet(inner, onOpen) {
   const sheet = $('#sheet');
   if (sheet.open) sheet.close('cancel');
   const run = sheetDone.then(() => new Promise((resolve) => {
@@ -2471,6 +2360,7 @@ function openSheet(inner) {
     sheet.addEventListener('close', () => resolve(sheet.returnValue), { once: true });
     sheet.showModal();
     sheet.scrollTop = 0;
+    if (onOpen) onOpen();
   }));
   sheetDone = run.catch(() => {});
   return run;
@@ -2525,7 +2415,7 @@ function openSettings() {
         </div>
       </div>
       <div class="settings-block">
-        <button class="btn block ghost" type="button" data-action="reset-all">${ICONS.reset}Rechner zurücksetzen</button>
+        <button class="btn block" type="button" data-action="reset-all">${ICONS.reset}Einstellungen zurücksetzen</button>
       </div>
       <div class="settings-foot"><a href="rechtliches.html">Info, Rechtliches, Datenschutz</a><span>Version ${APP_VERSION}</span></div>
       <button class="btn block" type="button" data-action="sheet-cancel">Schließen</button>`);
@@ -2543,13 +2433,12 @@ function showView(name, keepScroll = false) {
   if (name !== 'bestellung') guestMenu = null;
   document.body.classList.toggle('guest', !!guestMenu);
   $$('.view').forEach((v) => { v.classList.toggle('active', v.id === 'view-' + name); v.hidden = v.id !== 'view-' + name; });
-  const tab = name === 'bestellung' ? 'rezepte' : name;
+  if (name === 'rezepte' || name === 'tagebuch') lastCollection = name;
+  const tab = name === 'bestellung' || name === 'tagebuch' ? 'rezepte' : name;
   $$('.tab').forEach((t) => {
     t.classList.toggle('active', t.dataset.view === tab);
     if (t.dataset.view === tab) t.setAttribute('aria-current', 'page'); else t.removeAttribute('aria-current');
   });
-  const subs = { rechner: 'Pizzateig-Rechner', plan: 'Backplan', wissen: 'Wissen', rezepte: 'Meine Rezepte', tagebuch: 'Backtagebuch', bestellung: 'Pizza-Bestellung' };
-  $('#topbar-sub').textContent = subs[name];
   if (name === 'rechner') renderRechner();
   if (name === 'plan') renderPlan();
   if (name === 'wissen') renderWissen();
@@ -2558,7 +2447,6 @@ function showView(name, keepScroll = false) {
   if (name === 'bestellung') renderBestellung();
   keepUnits($('#view-' + name));
   window.scrollTo({ top: keepScroll ? scrollPos[name] || 0 : 0 });
-  placeLivebar();
 }
 
 let toastTimer;
@@ -2598,7 +2486,6 @@ async function guardPlan() {
 async function applyStyle(id) {
   if (!await guardPlan()) return;
   replaceState(styleState(id));
-  heroSwap = true;
   const y = window.scrollY;
   renderRechner();
   window.scrollTo({ top: y });
@@ -2608,13 +2495,7 @@ document.addEventListener('input', (e) => {
   const el = e.target;
   if (el && el.id === 'conv-flour') { convFlour = el.value; updateConverter(compute()); return; }
   if (el && el.id === 'conv-guests') { convGuests = el.value; updateGuests(); return; }
-  if (el && el.id === 'faq-q') {
-    const q = el.value.trim().toLowerCase();
-    let hits = 0;
-    $$('.faq details').forEach((d) => { const on = d.textContent.toLowerCase().includes(q); d.hidden = !on; if (on) hits++; });
-    $('.faq').hidden = !hits; $('#faq-none').hidden = !!hits;
-    return;
-  }
+  if (el && el.id === 'kb-q') { kbQuery = el.value; filterWissen(); return; }
   if (el.matches('input[type=range][data-key]')) {
     const key = el.dataset.key, def = fieldDef(key);
     setField(key, def.steps ? def.steps[Number(el.value)] : Number(el.value), key);
@@ -2645,10 +2526,14 @@ document.addEventListener('click', async (e) => {
 
   if (t.matches('.tab')) {
     // Aktiver Reiter: nach oben scrollen. Anderer Reiter: dort weitermachen, wo man war.
-    if (t.dataset.view === currentView) window.scrollTo({ top: 0, behavior: 'smooth' });
-    else showView(t.dataset.view, true);
+    const same = t.dataset.view === currentView || (t.dataset.view === 'rezepte' && currentView === 'tagebuch');
+    if (same) window.scrollTo({ top: 0, behavior: 'smooth' });
+    else showView(t.dataset.view === 'rezepte' ? lastCollection : t.dataset.view, true);
     return;
   }
+  if (t.dataset.panel) { openPanel(t.dataset.panel); return; }
+  if (t.dataset.goto) { showView(t.dataset.goto); return; }
+  if (t.dataset.plantab) { planTab = t.dataset.plantab; renderPlan(); window.scrollTo({ top: 0 }); return; }
   if (t.dataset.nudge) { nudgeField(t.dataset.nudge, Number(t.dataset.dir)); return; }
   if (t.dataset.weigh) {
     const k = t.dataset.weigh;
@@ -2667,13 +2552,15 @@ document.addEventListener('click', async (e) => {
     if (state.done[k]) delete state.done[k]; else state.done[k] = 1;
     persist();
     t.classList.toggle('got', !!state.done[k]); t.setAttribute('aria-pressed', !!state.done[k]);
+    const open = shoppingItems(compute()).filter(([a]) => !state.done['shop|' + a]).length;
+    $('[data-plantab="einkauf"]').textContent = 'Einkauf' + (open ? ` (${open})` : '');
     return;
   }
   if (t.dataset.starter) {
     const x = STARTERS[Number(t.dataset.starter)];
     if (!await guardPlan()) return;
     replaceState(Object.assign(styleState(x.styleId), x.set));
-    heroSwap = true; showView('rechner'); toast(`„${x.name}“ ist eingestellt`);
+    showView('rechner'); toast(`„${x.name}“ ist eingestellt`);
     return;
   }
   if (t.dataset.style) { if (t.dataset.style !== state.styleId) applyStyle(t.dataset.style); return; }
@@ -2699,9 +2586,7 @@ document.addEventListener('click', async (e) => {
       state.prefTemp = val === 'biga' ? 18 : 20;
       state.prefHours = val === 'biga' ? 18 : 16;
     }
-    const y = window.scrollY;
-    renderRechner();
-    window.scrollTo({ top: y });
+    redraw();
     return;
   }
   if (t.dataset.apply) {
@@ -2713,8 +2598,8 @@ document.addEventListener('click', async (e) => {
     refreshDynamic();
     return;
   }
-  if (t.dataset.kb) { kbTab = t.dataset.kb; renderWissen(); return; }
-  if (t.dataset.when) { state.bakeAt = t.dataset.when; state.bakeAtAuto = false; persist(); renderPlan(); return; }
+  if (t.dataset.kb) { kbTab = t.dataset.kb; kbQuery = ''; renderWissen(); return; }
+  if (t.dataset.when) { state.bakeAt = t.dataset.when; state.bakeAtAuto = false; planWhenOpen = false; persist(); renderPlan(); return; }
   if (t.dataset.load) {
     const rc = load(RECIPES_KEY, []).find((x) => x.id === t.dataset.load);
     if (rc && await guardPlan()) { replaceState(Object.assign(styleDefaults(styleById(rc.state.styleId)), rc.state, { done: {}, bakeAt: null, bakeAtAuto: false })); toast('„' + rc.name + '“ geladen'); showView('rechner'); }
@@ -2749,9 +2634,9 @@ document.addEventListener('click', async (e) => {
     case 'count+': state.count = Math.min(40, state.count + 1); refreshDynamic(); break;
     case 'ball-auto': state.ballAuto = true; refreshDynamic(); break;
     case 'goto-plan': showView('plan'); break;
-    case 'goto-rezepte': showView('rezepte', true); break;
+    case 'goto-rezepte': showView(lastCollection, true); break;
     case 'home': if (guestMenu) break; if (currentView === 'rechner') window.scrollTo({ top: 0, behavior: 'smooth' }); else showView('rechner'); break;
-    case 'goto-result': $('#result').scrollIntoView({ behavior: 'smooth', block: 'start' }); break;
+    case 'when-open': planWhenOpen = true; renderPlan(); break;
     case 'settings': openSettings(); break;
     case 'theme':
       window.impastoTheme.set(t.dataset.v);
@@ -2779,8 +2664,8 @@ document.addEventListener('click', async (e) => {
     case 'open-orders': case 'ord-toggle': case 'ord-additem': case 'ord-sharemenu': case 'ord-done': case 'ord-del': case 'ord-clear': case 'ord-tocalc': case 'ord-import': case 'ord-manual': case 'ord-inc': case 'ord-dec': case 'ord-send': case 'ord-leave': orderAction(t.dataset.action, t); break;
     case 'sheet-cancel': closeSheet(); break;
     case 'diary-new': openDiarySheet(); break;
-    case 'conv-full': state.count = Math.min(40, Math.max(1, Number(t.dataset.n))); state.ballAuto = false; state.ballWeight = Number(t.dataset.w); refreshDynamic(); toast('Menge angepasst'); break;
-    case 'conv-apply': state.count = Math.min(40, Math.max(1, Number(t.dataset.n))); refreshDynamic(); toast('Anzahl angepasst'); break;
+    case 'conv-full': state.count = Math.min(40, Math.max(1, Number(t.dataset.n))); state.ballAuto = false; state.ballWeight = Number(t.dataset.w); refreshDynamic(); break;
+    case 'conv-apply': state.count = Math.min(40, Math.max(1, Number(t.dataset.n))); refreshDynamic(); break;
     case 'backup-export': closeSheet(); exportBackup(); break;
     case 'backup-import': closeSheet(); $('#backup-file').click(); break;
     case 'diary-rate': {
@@ -2818,13 +2703,12 @@ document.addEventListener('click', async (e) => {
       break;
     }
     case 'timer': toggleTimer(t.dataset.id, Number(t.dataset.sec), t.dataset.label); break;
-    case 'intro-hide': save(INTRO_KEY, true); renderRechner(); break;
     case 'reset-all': {
       const ok = await confirmSheet('Rechner zurücksetzen?', 'Alle Einstellungen im Rechner und die Haken im Backplan gehen auf den Standard zurück. Rezepte, Tagebuch und Bestellungen bleiben.', 'Zurücksetzen');
       if (ok) { replaceState(styleDefaults(STYLES[0])); showView('rechner'); toast('Zurückgesetzt'); }
       break;
     }
-    case 'save': case 'btn-save': openSaveSheet(); break;
+    case 'save': openSaveSheet(); break;
   }
 });
 

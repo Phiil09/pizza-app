@@ -334,7 +334,7 @@ function calculate(input) {
     result.tips.push({ id: 'icewater', title: 'Eiskaltes Wasser', text: 'Die Rechnung will ' + result.waterTemp + ' °C – nimm Wasser direkt aus dem Kühlschrank, ggf. mit 1–2 Eiswürfeln.' });
   }
   if (yeastType === 'trocken' && pref == null && result.yeast < 0.3) {
-    result.tips.push({ id: 'tinyyeast', title: 'Winzige Hefemenge', text: 'Für so wenig Hefe brauchst du eine Feinwaage (0,01 g) – oder die Hefe-Lösung unten.' });
+    result.tips.push({ id: 'tinyyeast', title: 'Winzige Hefemenge', text: 'Für so wenig Hefe brauchst du eine Feinwaage (0,01 g) – oder die Hefe-Lösung unter „Hefemenge“.' });
   }
 
   return result;

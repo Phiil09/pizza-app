@@ -21,7 +21,7 @@ const STYLES = [
     note: 'Viel Wasser (70 %), sehr wenig Hefe und 72 h Kühlschrank-Gare – dann wird der Rand luftig. Braucht starkes Mehl (ca. 13 % Eiweiß). Mit Poolish oder Biga geht es auch.'
   },
   {
-    id: 'newyork', name: 'New York', tag: 'Foldable',
+    id: 'newyork', name: 'New York', tag: 'Zum Falten',
     desc: 'Große, dünne Scheiben mit knusprig-zähem Boden. Ideal für den normalen Backofen.',
     shape: 'round', density: 0.33, diameter: 35, sizeRange: [28, 45],
     hydration: 65, hydrationRange: [60, 70], salt: 3, oil: 5, sugar: 1,
