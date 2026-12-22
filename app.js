@@ -9,7 +9,7 @@ const RECIPES_KEY = 'impasto.recipes.v1';
 const DIARY_KEY = 'impasto.diary.v1';
 const ORDERS_KEY = 'impasto.orders.v1';
 const TIMERS_KEY = 'impasto.timers.v1';
-const APP_VERSION = '19';
+const APP_VERSION = '20';
 const TIME_STEPS = [1.5, 2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20, 24, 30, 36, 42, 48, 60, 72, 84, 96];
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -774,6 +774,22 @@ function yeastHint(r) {
 
 // Beim Abwiegen abgehakte Zutaten. Der Schlüssel enthält die Menge: ändert sich das Rezept, ist der Haken weg.
 const weighed = new Set();
+// Teig auf mehrere Durchgänge aufteilen, wenn nicht alles in die Teigmaschine passt.
+// Hängt an der Maschine, nicht am Rezept: deshalb eigener Speicherplatz statt im Zustand.
+const BATCH_KEY = 'impasto-batches';
+const BATCH_NAMES = ['Alles', 'Hälfte', 'Drittel', 'Viertel'];
+const BATCH_PARTS = ['', 'die Hälfte', 'ein Drittel', 'ein Viertel'];
+let batches = [2, 3, 4].includes(load(BATCH_KEY, 1)) ? load(BATCH_KEY, 1) : 1;
+function batchHtml() {
+  return `
+    <div class="batch">
+      <div class="batch-label">Passt nicht in die Teigmaschine? Teig aufteilen:</div>
+      <div class="seg" role="group" aria-label="Teig aufteilen">
+        ${BATCH_NAMES.map((n, i) => `<button type="button" class="${i + 1 === batches ? 'active' : ''}" aria-pressed="${i + 1 === batches}" data-batches="${i + 1}">${n}</button>`).join('')}
+      </div>
+      ${batches > 1 ? `<p class="batch-note">Die Mengen gelten für <b>einen Durchgang</b>. Knete ${batches}× nacheinander.</p>` : ''}
+    </div>`;
+}
 function ingRow(name, amount, meta = '', group = '') {
   const key = `${group}|${name}|${grams(amount)}`;
   const on = weighed.has(key);
@@ -786,10 +802,11 @@ function ingRow(name, amount, meta = '', group = '') {
 
 function ingredientsHtml(r) {
   const yName = YEASTS[state.yeast].name;
+  const part = (g) => g / batches; // Menge für einen Durchgang
   const extras = `
-    ${r.oil > 0 ? ingRow('Olivenöl', r.oil, fmt(state.oil, 1) + ' %') : ''}
-    ${r.sugar > 0 ? ingRow('Zucker / Honig', r.sugar, fmt(state.sugar, 1) + ' %') : ''}`;
-  const salt = ingRow('Salz', r.salt, fmt(state.salt, 1) + ' %');
+    ${r.oil > 0 ? ingRow('Olivenöl', part(r.oil), fmt(state.oil, 1) + ' %') : ''}
+    ${r.sugar > 0 ? ingRow('Zucker / Honig', part(r.sugar), fmt(state.sugar, 1) + ' %') : ''}`;
+  const salt = ingRow('Salz', part(r.salt), fmt(state.salt, 1) + ' %');
   if (r.pref) {
     const pname = METHODS[r.pref.type].name;
     return `
@@ -797,26 +814,26 @@ function ingredientsHtml(r) {
       ${ingRow('Mehl', r.pref.flour, '', 'v')}
       ${ingRow('Wasser', r.pref.water, '', 'v')}
       ${ingRow(yName, r.pref.yeast, yeastHint({ yeastType: state.yeast, yeast: r.pref.yeast }), 'v')}
-      <div class="ing-title">Hauptteig</div>
-      ${ingRow(pname, r.pref.flour + r.pref.water + r.pref.yeast, 'der komplette, gereifte Vorteig')}
-      ${r.mainFlour >= 0.5 ? ingRow('Mehl', r.mainFlour) : ''}
-      ${r.mainWater >= 0.5 ? ingRow('Wasser', r.mainWater, `${r.waterTemp} °C`) : ''}
+      <div class="ing-title">Hauptteig${batches > 1 ? ', je Durchgang' : ''}</div>
+      ${ingRow(pname, part(r.pref.flour + r.pref.water + r.pref.yeast), batches > 1 ? BATCH_PARTS[batches - 1] + ' vom gereiften Vorteig' : 'der komplette, gereifte Vorteig')}
+      ${r.mainFlour >= 0.5 ? ingRow('Mehl', part(r.mainFlour)) : ''}
+      ${r.mainWater >= 0.5 ? ingRow('Wasser', part(r.mainWater), `${r.waterTemp} °C`) : ''}
       ${salt}
-      ${r.mainYeast > 0 ? ingRow(yName, r.mainYeast, 'zusätzlich, damit die Hauptgare klappt') : ''}
+      ${r.mainYeast > 0 ? ingRow(yName, part(r.mainYeast), 'zusätzlich, damit die Hauptgare klappt') : ''}
       ${extras}`;
   }
   if (r.yeastType === 'sauerteig') {
     return `
-      ${ingRow('Anstellgut', r.starter, fmt(r.starterPct, 0) + ' %, aktiv und aufgefrischt')}
-      ${ingRow('Mehl', r.addFlour, 'mit Anstellgut ' + grams(r.flour) + ' g')}
-      ${ingRow('Wasser', r.addWater, `${r.waterTemp} °C, mit Anstellgut ${grams(r.water)} g`)}
+      ${ingRow('Anstellgut', part(r.starter), fmt(r.starterPct, 0) + ' %, aktiv und aufgefrischt')}
+      ${ingRow('Mehl', part(r.addFlour), 'mit Anstellgut ' + grams(part(r.flour)) + ' g')}
+      ${ingRow('Wasser', part(r.addWater), `${r.waterTemp} °C, mit Anstellgut ${grams(part(r.water))} g`)}
       ${salt}${extras}`;
   }
   return `
-    ${ingRow('Mehl', r.flour)}
-    ${ingRow('Wasser', r.water, `${r.waterTemp} °C`)}
+    ${ingRow('Mehl', part(r.flour))}
+    ${ingRow('Wasser', part(r.water), `${r.waterTemp} °C`)}
     ${salt}
-    ${ingRow(yName, r.yeast, yeastHint(r))}
+    ${ingRow(yName, part(r.yeast), yeastHint({ yeastType: r.yeastType, yeast: part(r.yeast) }))}
     ${extras}`;
 }
 
@@ -837,8 +854,9 @@ function renderResult(r) {
   ].join('');
 
   area.innerHTML = `
-    <section class="card ings" id="result" aria-label="Zutaten">${ingredientsHtml(r)}
-      <div class="ings-sum"><span>Teig gesamt</span><span>${fmt(r.doughTotal)} g</span></div>
+    <section class="card ings" id="result" aria-label="Zutaten">${batchHtml()}${ingredientsHtml(r)}
+      <div class="ings-sum"><span>${batches > 1 ? 'Teig je Durchgang' : 'Teig gesamt'}</span><span>${fmt(r.doughTotal / batches)} g${batches > 1 ? ` (zusammen ${fmt(r.doughTotal)} g)` : ''}</span></div>
+      ${batches > 1 ? '<button type="button" class="link-btn batch-reset" data-action="untick">Nächster Durchgang: Haken löschen</button>' : ''}
     </section>
     <div class="actions">
       <button class="btn primary" data-action="goto-plan">Zum Backplan</button>
@@ -919,7 +937,7 @@ function buildSteps(r) {
   const holdW = !autoOn ? 0 : r.yeastSolution ? Math.min(r.water * 0.3, Math.max(r.water * 0.1, r.yeastSolution.take)) : r.water * 0.1;
   // Bei sehr kleinen Hefemengen: Hefe-Lösung statt Feinwaage.
   const solTxt = r.yeastSolution
-    ? ` Für so wenig Hefe geht auch eine Lösung: 1 g ${yName} in 100 g Wasser auflösen und davon <b>${grams(r.yeastSolution.take)} g</b> nehmen. Das Wasser darin zählt zur Wassermenge, gib also entsprechend weniger Wasser zu.`
+    ? ` Für so wenig Hefe geht auch eine Lösung: 1 g ${yName} in 100 g Wasser auflösen und davon <b>${grams(r.yeastSolution.take / batches)} g</b> nehmen. Das Wasser darin zählt zur Wassermenge, gib also entsprechend weniger Wasser zu.`
     : '';
   const steps = [];
   const add = (at, phase, title, body, extra = {}) => steps.push(Object.assign({ at: new Date(at), phase, title, body }, extra));
@@ -955,41 +973,46 @@ function buildSteps(r) {
   }
 
   // ---- Teig machen ----
+  // Mengen im Knet-Schritt gelten für einen Durchgang.
+  const k = { holdW: holdW / batches };
+  ['mainWater', 'mainFlour', 'mainYeast', 'salt', 'addWater', 'addFlour', 'starter', 'yeast', 'water', 'flour', 'oil', 'sugar']
+    .forEach((key) => { k[key] = r[key] / batches; });
   const lines = [];
+  if (batches > 1) lines.push(`<b>In ${batches} Durchgängen kneten.</b> Die Mengen hier gelten für einen Durchgang${r.pref ? `, vom Vorteig jeweils ${BATCH_PARTS[batches - 1]} nehmen` : ''}. Den fertigen Teig abgedeckt beiseitestellen.`);
   if (r.pref) {
     const isBiga = r.pref.type === 'biga';
     const prefWhere = isBiga ? 'in der Biga' : 'im Poolish';
-    lines.push(r.mainWater >= 0.5
-      ? `<b>${grams(r.mainWater)} g Wasser</b> (${r.waterTemp} °C) in die Schüssel geben, ${isBiga ? 'die Biga in kleine Stücke reißen und darin einweichen' : 'den Poolish dazugeben und verrühren'}.`
+    lines.push(k.mainWater >= 0.5
+      ? `<b>${grams(k.mainWater)} g Wasser</b> (${r.waterTemp} °C) in die Schüssel geben, ${isBiga ? 'die Biga in kleine Stücke reißen und darin einweichen' : 'den Poolish dazugeben und verrühren'}.`
       : `${isBiga ? 'Die Biga in kleine Stücke reißen' : 'Den Poolish'} in die Schüssel geben – das gesamte Wasser steckt schon darin.`);
-    if (r.mainYeast > 0) lines.push(`<b>${grams(r.mainYeast)} g ${yName}</b> darin auflösen.`);
-    if (r.mainFlour >= 0.5) lines.push(`<b>${grams(r.mainFlour)} g Mehl</b> nach und nach einarbeiten.`);
-    lines.push(`Nach 2–3 Minuten <b>${grams(r.salt)} g Salz</b> einkneten – erst jetzt, damit es die Hefe ${prefWhere} nicht bremst.`);
+    if (k.mainYeast > 0) lines.push(`<b>${grams(k.mainYeast)} g ${yName}</b> darin auflösen.`);
+    if (k.mainFlour >= 0.5) lines.push(`<b>${grams(k.mainFlour)} g Mehl</b> nach und nach einarbeiten.`);
+    lines.push(`Nach 2–3 Minuten <b>${grams(k.salt)} g Salz</b> einkneten – erst jetzt, damit es die Hefe ${prefWhere} nicht bremst.`);
   } else if (state.yeast === 'sauerteig') {
-    lines.push(`<b>${grams(r.addWater)} g Wasser</b> (${r.waterTemp} °C) in die Schüssel, <b>${grams(r.starter)} g Anstellgut</b> darin auflösen.`);
-    lines.push(`<b>${grams(r.addFlour)} g Mehl</b> dazugeben und grob vermengen.`);
-    lines.push(`Nach 2–3 Minuten <b>${grams(r.salt)} g Salz</b> einarbeiten.`);
+    lines.push(`<b>${grams(k.addWater)} g Wasser</b> (${r.waterTemp} °C) in die Schüssel, <b>${grams(k.starter)} g Anstellgut</b> darin auflösen.`);
+    lines.push(`<b>${grams(k.addFlour)} g Mehl</b> dazugeben und grob vermengen.`);
+    lines.push(`Nach 2–3 Minuten <b>${grams(k.salt)} g Salz</b> einarbeiten.`);
   } else if (autoOn) {
     // Nach der Autolyse: Hefe im zurückgehaltenen Wasser lösen und einarbeiten, Salz erst danach.
-    const yeastTxt = `<b>${grams(r.yeast)} g ${yName}</b> in den zurückgehaltenen <b>${grams(holdW)} g Wasser</b> auflösen`;
+    const yeastTxt = `<b>${grams(k.yeast)} g ${yName}</b> in den zurückgehaltenen <b>${grams(k.holdW)} g Wasser</b> auflösen`;
     if (state.kneading === 'hand') {
       lines.push(`${yeastTxt} und in den Autolyse-Teig einarbeiten: drücken, falten, bis die Hefe gleichmäßig verteilt ist.${solTxt}`);
-      lines.push(`Erst jetzt <b>${grams(r.salt)} g Salz</b> zugeben und einkneten. Salz bremst die Hefe, deshalb nicht früher.`);
+      lines.push(`Erst jetzt <b>${grams(k.salt)} g Salz</b> zugeben und einkneten. Salz bremst die Hefe, deshalb nicht früher.`);
     } else {
       lines.push(`Den Autolyse-Teig in die Maschine geben. ${yeastTxt} und bei <b>niedriger Stufe</b> einarbeiten.${solTxt}`);
     }
   } else if (state.kneading === 'hand') {
     // Von Hand: Wasser und Hefe zuerst, dann das Mehl in Portionen – so entstehen keine Klumpen.
-    lines.push(`<b>${grams(r.water)} g Wasser</b> (${r.waterTemp} °C) in eine große Schüssel geben und <b>${grams(r.yeast)} g ${yName}</b> darin auflösen.${solTxt}`);
-    lines.push(`Die Hälfte vom Mehl (<b>${grams(r.flour * 0.5)} g</b>) einrühren, bis keine Klumpen mehr da sind. Dann <b>${grams(r.salt)} g Salz</b> und das restliche Mehl (insgesamt <b>${grams(r.flour)} g</b>) portionsweise einarbeiten.`);
+    lines.push(`<b>${grams(k.water)} g Wasser</b> (${r.waterTemp} °C) in eine große Schüssel geben und <b>${grams(k.yeast)} g ${yName}</b> darin auflösen.${solTxt}`);
+    lines.push(`Die Hälfte vom Mehl (<b>${grams(k.flour * 0.5)} g</b>) einrühren, bis keine Klumpen mehr da sind. Dann <b>${grams(k.salt)} g Salz</b> und das restliche Mehl (insgesamt <b>${grams(k.flour)} g</b>) portionsweise einarbeiten.`);
   } else {
     // Maschine: Mehl und Hefe vorlegen, das Wasser in Etappen zugeben.
-    lines.push(`<b>${grams(r.flour)} g Mehl</b> und <b>${grams(r.yeast)} g ${yName}</b> in die Schüssel geben. Frischhefe zerbröseln, Trockenhefe einfach untermischen.${solTxt}`);
-    lines.push(`Etwa die Hälfte vom Wasser (<b>${grams(r.water * 0.5)} g</b>, ${r.waterTemp} °C) zugeben und bei <b>niedriger Stufe</b> laufen lassen, bis das Wasser gebunden ist.`);
+    lines.push(`<b>${grams(k.flour)} g Mehl</b> und <b>${grams(k.yeast)} g ${yName}</b> in die Schüssel geben. Frischhefe zerbröseln, Trockenhefe einfach untermischen.${solTxt}`);
+    lines.push(`Etwa die Hälfte vom Wasser (<b>${grams(k.water * 0.5)} g</b>, ${r.waterTemp} °C) zugeben und bei <b>niedriger Stufe</b> laufen lassen, bis das Wasser gebunden ist.`);
   }
   // Zucker kommt mit dem Mehl (bei der Autolyse schon in den Autolyse-Schritt), Öl erst, wenn der Teig zusammenhält.
-  if (r.sugar > 0 && !autoOn) lines.push(`<b>${grams(r.sugar)} g Zucker oder Honig</b> mit dem Mehl zugeben.`);
-  const oilLine = r.oil > 0 ? `<b>${grams(r.oil)} g Olivenöl</b> erst jetzt zugeben, wenn der Teig schon zusammenhält, und gut einarbeiten.` : '';
+  if (k.sugar > 0 && !autoOn) lines.push(`<b>${grams(k.sugar)} g Zucker oder Honig</b> mit dem Mehl zugeben.`);
+  const oilLine = k.oil > 0 ? `<b>${grams(k.oil)} g Olivenöl</b> erst jetzt zugeben, wenn der Teig schon zusammenhält, und gut einarbeiten.` : '';
   const isDirect = !r.pref && state.yeast !== 'sauerteig';
   if (state.kneading === 'hand') {
     lines.push(`Teig auf die Arbeitsfläche stürzen und <b>etwa 10 Minuten kneten</b>: dehnen, falten, aufschlagen („Slap & Fold“). ${state.hydration >= 66 ? 'Klebt am Anfang – nicht nachmehlen, sondern mit nassen Händen arbeiten.' : 'Nicht nachmehlen.'}`);
@@ -998,7 +1021,7 @@ function buildSteps(r) {
   } else {
     const spiral = state.kneading === 'spirale';
     if (isDirect && !autoOn) lines.push(`Das restliche Wasser <b>schluckweise</b> zugeben – immer erst, wenn das letzte aufgenommen ist. Gibst du alles auf einmal dazu, entstehen Klumpen oder der Teig wird eine klebrige Pampe. Dabei das Tempo langsam steigern.`);
-    if (isDirect) lines.push(`${autoOn ? 'Sobald die Hefe verteilt ist' : 'Wenn alles Wasser drin ist'}: <b>${grams(r.salt)} g Salz</b> zugeben, Tempo erhöhen und <b>3–4 Minuten</b> weiterkneten.`);
+    if (isDirect) lines.push(`${autoOn ? 'Sobald die Hefe verteilt ist' : 'Wenn alles Wasser drin ist'}: <b>${grams(k.salt)} g Salz</b> zugeben, Tempo erhöhen und <b>3–4 Minuten</b> weiterkneten.`);
     if (oilLine) lines.push(`Danach: ${oilLine}`);
     lines.push(`Insgesamt <b>${spiral ? '12–15' : '8–12'} Minuten</b>. Der Teig löst sich vom Rand, beginnt zu „schnalzen“ und macht Plopp-Geräusche: Dann ist Luft eingearbeitet. Ziel-Teigtemperatur: <b>${r.ddt} °C</b> (nicht über ca. 24 °C).`);
   }
@@ -1006,10 +1029,10 @@ function buildSteps(r) {
   if (autoOn) {
     add(mixStart - 30 * M, 'Teig', 'Autolyse – Mehl und Wasser vorab mischen', `
       <ul class="step-list">
-        <li><b>${grams(r.flour)} g Mehl</b>${r.sugar > 0 ? ` mit <b>${grams(r.sugar)} g Zucker oder Honig</b>` : ''} und etwa ${Math.round((1 - holdW / r.water) * 100)} % vom Wasser (<b>${grams(r.water - holdW)} g</b>, ${r.waterTemp} °C) grob mit einem Löffel vermengen, nur bis kein trockenes Mehl mehr zu sehen ist.</li>
+        <li><b>${grams(k.flour)} g Mehl</b>${k.sugar > 0 ? ` mit <b>${grams(k.sugar)} g Zucker oder Honig</b>` : ''} und etwa ${Math.round((1 - k.holdW / k.water) * 100)} % vom Wasser (<b>${grams(k.water - k.holdW)} g</b>, ${r.waterTemp} °C) grob mit einem Löffel vermengen, nur bis kein trockenes Mehl mehr zu sehen ist.</li>
         <li>Trockene Stellen vom Schüsselrand abkratzen, damit sie nicht austrocknen.</li>
         <li><b>Wo?</b> Im Haus bei Raumtemperatur, abgedeckt, <b>30 Minuten</b>. Das Mehl quillt auf und der Kleber baut sich von selbst auf. Das Kneten geht danach leichter.</li>
-        <li>Die restlichen <b>${grams(holdW)} g Wasser</b> für die Hefe zurückstellen.</li>
+        <li>Die restlichen <b>${grams(k.holdW)} g Wasser</b> für die Hefe zurückstellen.</li>
       </ul>`, { dur: '30 min im Haus', timer: 30 });
   }
   add(mixStart, 'Teig', 'Teig kneten', `<ul class="step-list">${lines.map((l) => `<li>${l}</li>`).join('')}</ul>`, { timer: 10, dur: 'ca. 30 min' });
@@ -2533,6 +2556,7 @@ document.addEventListener('click', async (e) => {
   }
   if (t.dataset.panel) { openPanel(t.dataset.panel); return; }
   if (t.dataset.goto) { showView(t.dataset.goto); return; }
+  if (t.dataset.batches) { batches = Number(t.dataset.batches); save(BATCH_KEY, batches); weighed.clear(); refreshDynamic(); return; }
   if (t.dataset.plantab) { planTab = t.dataset.plantab; renderPlan(); window.scrollTo({ top: 0 }); return; }
   if (t.dataset.nudge) { nudgeField(t.dataset.nudge, Number(t.dataset.dir)); return; }
   if (t.dataset.weigh) {
@@ -2630,6 +2654,7 @@ document.addEventListener('click', async (e) => {
   }
 
   switch (t.dataset.action || t.id) {
+    case 'untick': weighed.clear(); refreshDynamic(); break;
     case 'count-': state.count = Math.max(1, state.count - 1); refreshDynamic(); break;
     case 'count+': state.count = Math.min(40, state.count + 1); refreshDynamic(); break;
     case 'ball-auto': state.ballAuto = true; refreshDynamic(); break;

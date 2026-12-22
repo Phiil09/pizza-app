@@ -196,6 +196,10 @@ h1, h2, h3, p { margin: 0; overflow-wrap: break-word; }
 .tile-value { font-family: var(--font-display); font-weight: 600; font-size: 19px; line-height: 1.25; font-variant-numeric: tabular-nums; }
 .tile-sub { font-size: 12.5px; color: var(--text-2); }
 
+.batch { padding: 14px 0 12px; border-bottom: 1px solid var(--line); }
+.batch-label { font-size: 13.5px; color: var(--text-2); margin-bottom: 8px; }
+.batch-note { font-size: 13.5px; margin-top: 8px; color: var(--text-2); }
+.batch-reset { display: block; width: 100%; min-height: 44px; border-top: 1px solid var(--line); }
 .ing { display: flex; align-items: center; gap: 13px; width: 100%; min-height: 54px; padding: 7px 0; text-align: left; }
 .ing + .ing, .ings-sum { border-top: 1px solid var(--line); }
 .ing-main { flex: 1; min-width: 0; }
