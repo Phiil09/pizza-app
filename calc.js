@@ -118,7 +118,7 @@ function flourRecommendation(w, hydration, realHours) {
     best = 'Sehr starkes Mehl: Tipo 00 W 330+ oder Manitoba-Mischung';
     supermarket = hydration >= 75
       ? 'Mit reinem Type 550 wird der Teig bei so viel Wasser sehr schwer zu handhaben. Mische mind. 30–40 % Manitoba bei.'
-      : 'Type 550 nur mit 30–40 % Manitoba – sonst wird der Teig nach ' + realHours + ' h zu schwach.';
+      : 'Type 550 nur mit 30–40 % Manitoba – sonst wird der Teig nach ' + String(realHours).replace('.', ',') + ' h zu schwach.';
     verdict = 'mix';
   }
   return { w, best, supermarket, verdict };
@@ -230,12 +230,6 @@ function calculate(input) {
     result.mainWater = water - pref.water;
   }
 
-  // Sehr kleine Hefemengen: Hefe-Lösung vorschlagen.
-  if (yeastType !== 'sauerteig' && result.yeast < 1 && result.yeast > 0) {
-    // 1 g Hefe in 100 g Wasser lösen; davon "take" g in den Teig geben.
-    result.yeastSolution = { dissolve: 1, waterG: 100, take: result.yeast * 100 };
-  }
-
   // ---------- Temperaturen ----------
   const ddt = targetDoughTemp(input.totalHours, result.fridgeHours);
   // Reibungswärme beim Kneten: von Hand ca. 3 °C, Küchenmaschine ca. 11 °C, Spiralkneter (12–15 min) ca. 20 °C.
@@ -302,7 +296,7 @@ function calculate(input) {
     result.tips.push({
       id: 'oilhot',
       title: 'Viel Öl im heißen Ofen',
-      text: 'Öl macht den Boden mürbe und bräunt schneller. Für 400 °C+ reichen 0–2 %.',
+      text: 'Öl macht den Boden mürbe und bräunt schneller. Ab 420 °C reichen 0–2 %.',
       apply: { oil: 1 }, applyLabel: 'Öl auf 1 %'
     });
   }
@@ -314,7 +308,9 @@ function calculate(input) {
   if (input.hydration > style.hydrationRange[1]) {
     result.warnings.push('Über ' + style.hydrationRange[1] + ' % Wasser ist der Teig für ' + style.name + ' sehr weich und klebrig – nur für Geübte.');
   }
-  if (roomHours > 30 && method === 'direkt') {
+  if (roomHours > 30 && pref && input.prefTemp <= 8) {
+    result.warnings.push('So lange im Haus wird der Teig leicht sauer und schlaff. Wähle eine kürzere Gesamtzeit.');
+  } else if (roomHours > 30) {
     const cold = Math.floor(input.totalHours - 4);
     result.tips.push({
       id: 'longroom',
@@ -325,7 +321,7 @@ function calculate(input) {
     });
   }
   if (input.roomTemp >= 27 && roomHours >= 10) {
-    result.warnings.push('Bei ' + input.roomTemp + ' °C und ' + roomHours + ' h Raumgare wird es knapp – im Sommer lieber einen Teil der Zeit in den Kühlschrank.');
+    result.warnings.push('Bei ' + input.roomTemp + ' °C und ' + String(roomHours).replace('.', ',') + ' h Raumgare wird es knapp – im Sommer lieber einen Teil der Zeit in den Kühlschrank.');
   }
   if (yeastType === 'sauerteig' && input.totalHours < 8) {
     result.warnings.push('Sauerteig braucht Zeit: In unter 8 Stunden geht der Teig kaum auf. Plane mindestens 8 bis 12 Stunden ein oder nimm Hefe.');
@@ -340,12 +336,6 @@ function calculate(input) {
   return result;
 }
 
-function fmtDuration(sec) {
-  if (sec < 120) return Math.round(sec / 5) * 5 + ' Sekunden';
-  const m = sec / 60;
-  return (m < 10 ? round(m, 1).toString().replace('.', ',') : Math.round(m)) + ' Minuten';
-}
-
 if (typeof module !== 'undefined') {
-  module.exports = { calculate, tempFactor, effectiveHours, freshYeastPct, starterPct, splitRoomTime, pizzaArea, suggestedBallWeight, targetDoughTemp, waterTemperature, bakeSeconds, flourStrength, flourRecommendation, fmtDuration, clamp, round };
+  module.exports = { calculate, tempFactor, effectiveHours, freshYeastPct, starterPct, splitRoomTime, pizzaArea, suggestedBallWeight, targetDoughTemp, waterTemperature, bakeSeconds, flourStrength, flourRecommendation, clamp, round };
 }

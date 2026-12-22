@@ -1,6 +1,6 @@
 // Offline-Cache. Seite, Skripte und Styles kommen zuerst aus dem Netz (damit Updates sofort da sind), offline aus dem Speicher.
 // Bei jedem Update die CACHE-Version erhöhen, damit installierte Apps aktualisieren.
-const CACHE = 'impasto-v20';
+const CACHE = 'impasto-v21';
 const ASSETS = ['./', 'index.html', 'style.css', 'fonts.css', 'rechtliches.html', 'DMSans-latin.woff2', 'DMSans-latin-ext.woff2', 'Fraunces-latin.woff2', 'Fraunces-latin-ext.woff2', 'theme.js', 'art.js', 'data.js', 'calc.js', 'app.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 
 self.addEventListener('install', (e) => {
@@ -28,7 +28,7 @@ self.addEventListener('fetch', (e) => {
         // Seite, Skripte und Styles: immer zuerst die neueste Version aus dem Netz (am HTTP-Cache vorbei),
         // nur offline oder bei Fehler kommt die gespeicherte Fassung.
         const net = fetch(heavy ? e.request : new Request(e.request, { cache: 'no-cache' }))
-          .then((res) => { if (res.ok) cache.put(e.request, res.clone()); return res; });
+          .then((res) => { if (res.ok) cache.put(e.request, res.clone()); else if (cached) return cached; return res; });
         if (heavy && cached) return cached;
         // Bei schlechtem Netz nach 4 Sekunden die gespeicherte Fassung nehmen (der Abruf läuft im Hintergrund weiter).
         const timeout = new Promise((resolve) => setTimeout(() => resolve(cached), 4000));

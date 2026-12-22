@@ -9,7 +9,7 @@ const STYLES = [
     hydration: 63, hydrationRange: [58, 72], salt: 3, oil: 0, sugar: 0,
     oven: 450, ovenIdeal: [400, 500], total: 48, fridge: 45, method: 'direkt',
     stretch: 'hand',
-    note: 'Nur Mehl, Wasser, Salz und Hefe – kein Öl, kein Zucker. Einsteiger starten bei 60–63 % Wasser, Fortgeschrittene gehen bis 70 %.'
+    note: 'Nur Mehl, Wasser, Salz und Hefe – kein Öl, kein Zucker. Im Pizzaofen starten Einsteiger bei 60–63 % Wasser, Geübte gehen bis 70 %. Im Haushaltsofen helfen etwa 66 % gegen trockenen Teig.'
   },
   {
     id: 'canotto', name: 'Contemporanea', tag: 'Canotto',
@@ -18,7 +18,7 @@ const STYLES = [
     hydration: 70, hydrationRange: [65, 80], salt: 2.8, oil: 0, sugar: 0,
     oven: 450, ovenIdeal: [400, 500], total: 72, fridge: 69, method: 'direkt',
     stretch: 'hand',
-    note: 'Viel Wasser (70 %), sehr wenig Hefe und 72 h Kühlschrank-Gare – dann wird der Rand luftig. Braucht starkes Mehl (ca. 13 % Eiweiß). Mit Poolish oder Biga geht es auch.'
+    note: 'Viel Wasser (70 %), sehr wenig Hefe und 72 h Gare, fast alles davon im Kühlschrank – dann wird der Rand luftig. Braucht starkes Mehl (ca. 13 % Eiweiß). Mit Poolish oder Biga geht es auch.'
   },
   {
     id: 'newyork', name: 'New York', tag: 'Zum Falten',
@@ -149,7 +149,7 @@ const FLOURS = [
   },
   {
     name: 'Hartweizengrieß (Semola rimacinata)', protein: '≈ 12–13 %', w: '—',
-    use: 'Nicht für den Teig, sondern zum Bemehlen von Arbeitsfläche und Schieber: Pizza rutscht, verbrennt kaum.',
+    use: 'Nicht für den Teig, sondern zum Bemehlen von Arbeitsfläche und Schieber: Die Pizza rutscht gut. Überschuss abschütteln, sonst verbrennt er auf dem Stein.',
     rating: 0, supermarket: true
   }
 ];
@@ -162,12 +162,12 @@ const TROUBLESHOOTING = [
   { q: 'Teig ist übergangen', a: 'Erkennbar an: fällt beim Anfassen zusammen, riecht stark nach Alkohol, große Blasen, sehr weich. Sofort backen (schmeckt meist trotzdem) und nächstes Mal weniger Hefe oder kühler gehen lassen.' },
   { q: 'Fingertest – ist der Teig bereit?', a: 'Finger ca. 1 cm in die Kugel drücken. Springt sofort zurück = braucht noch Zeit. Kommt langsam zurück, kleine Delle bleibt = perfekt. Bleibt das Loch = übergangen, schnell backen.' },
   { q: 'Boden blass, Belag schon fertig', a: 'Der Stein/Stahl war nicht heiß genug. Mindestens 45–60 Minuten auf Maximum vorheizen. Im Backofen hilft 2 % Öl und 1 % Zucker oder Honig im Teig.' },
-  { q: 'Boden verbrennt, Rand bleibt hell', a: 'Im Pizzaofen ist der Stein zu heiß im Verhältnis zur Flamme. Flamme hoch, Stein etwas abkühlen lassen bzw. Pizza zum Schluss kurz anheben („Doming“).' },
+  { q: 'Boden verbrennt, Rand bleibt hell', a: 'Der Stein ist zu heiß im Verhältnis zur Hitze von oben. Im Pizzaofen vor dem Einschießen die Flamme kurz klein stellen, bis der Stein etwas abgekühlt ist. Zum Backen wieder hochdrehen, damit der Rand schnell Farbe bekommt, und die Pizza zum Schluss kurz anheben („Doming“).' },
   { q: 'Pizza bleibt am Schieber kleben', a: 'Schieber großzügig mit Grieß (Semola) bemehlen und die Pizza nur kurz belegen. Direkt vor dem Einschießen immer den Rütteltest machen: Rutscht sie? Wenn nicht, die Stelle anheben und Grieß daruntergeben. Ein gelochter Schieber lässt überschüssigen Grieß durchfallen, sonst verbrennt er auf dem Stein und schmeckt bitter.' },
   { q: 'Warmer Belag lässt den Teig kleben', a: 'Belag sollte etwa die Temperatur des Teigs haben. Frisch eingekochte, warme Soße lässt den Teig „schwitzen“ – er klebt dann fest an Arbeitsfläche und Schieber. Soße immer kalt oder Raumtemperatur verwenden und wenig belegen.' },
   { q: 'Loch im Teig beim Ausziehen', a: 'Kein Drama: Das gerissene Stück einfach überlappen und leicht andrücken – der Teig hält wieder. Zieh die Pizza auf der Arbeitsfläche nicht ganz auf Endgröße aus, die letzten Zentimeter gehen auf dem Schieber leichter.' },
   { q: 'Große Luftblasen im Teig', a: 'Große Blasen vor dem Belegen mit den Fingern zerdrücken oder aufstechen. Im 400–500 °C heißen Ofen verbrennen sie sofort. Die Luft sanft von innen nach außen in den Rand schieben.' },
-  { q: 'Boden nach dem Backen matschig', a: 'Die Pizza auf ein Abkühlgitter legen statt auf einen Teller – so kann der Dampf unten entweichen. Und mit der Schere schneiden: Der luftige Rand bleibt dabei locker.' },
+  { q: 'Boden nach dem Backen matschig', a: 'Die Pizza auf ein Abkühlgitter legen statt auf einen Teller – so kann der Dampf unten entweichen. Zum Schneiden eine Schere statt des Pizzarollers nehmen, dann wird der luftige Rand nicht zusammengedrückt.' },
   { q: 'Teig wird beim Kneten zu warm', a: 'Mehrere Video-Rezepte nennen etwa 24 °C als Obergrenze der Teigtemperatur, darüber wird der Teig weich und kleisterig. Bei Maschinen mit langer Knetzeit deshalb sehr kaltes Wasser (4–10 °C) nehmen – der Rechner zeigt dir die passende Wassertemperatur.' },
   { q: 'Pizza ist in der Mitte matschig', a: 'Zu viel Soße oder nasser Mozzarella. Mozzarella vorher abtropfen lassen (am besten am Vortag zerzupfen) und Soße dünn verstreichen.' }
 ];
