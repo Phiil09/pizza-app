@@ -270,7 +270,7 @@ function calculate(input) {
       result.tips.push({
         id: 'homeoven',
         title: 'Neapolitaner im Backofen',
-        text: 'Bei ' + input.ovenTemp + ' °C dauert das Backen ' + fmtDuration(bake) + ' – ohne Anpassung wird der Rand blass und trocken. Mehr Wasser, etwas Öl und Zucker gleichen das aus.',
+        text: 'Bei ' + input.ovenTemp + ' °C dauert das Backen ein paar Minuten. Ohne Anpassung wird der Rand blass und trocken. Mehr Wasser, etwas Öl und Zucker gleichen das aus.',
         apply: adj,
         applyLabel: changes.join(', ')
       });
@@ -313,6 +313,16 @@ function calculate(input) {
   }
   if (input.hydration > style.hydrationRange[1]) {
     result.warnings.push('Über ' + style.hydrationRange[1] + ' % Wasser ist der Teig für ' + style.name + ' sehr weich und klebrig – nur für Geübte.');
+  }
+  if (roomHours > 30 && method === 'direkt') {
+    const cold = Math.floor(input.totalHours - 4);
+    result.tips.push({
+      id: 'longroom',
+      title: 'Besser in den Kühlschrank',
+      text: 'So lange im Haus wird der Teig leicht sauer und schlaff. Im Kühlschrank reift er ruhiger und lässt sich besser ausbreiten.',
+      apply: { fridgeHours: cold },
+      applyLabel: cold + ' h kalt'
+    });
   }
   if (input.roomTemp >= 27 && roomHours >= 10) {
     result.warnings.push('Bei ' + input.roomTemp + ' °C und ' + roomHours + ' h Raumgare wird es knapp – im Sommer lieber einen Teil der Zeit in den Kühlschrank.');

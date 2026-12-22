@@ -9,6 +9,8 @@ const RECIPES_KEY = 'impasto.recipes.v1';
 const DIARY_KEY = 'impasto.diary.v1';
 const ORDERS_KEY = 'impasto.orders.v1';
 const INTRO_KEY = 'impasto.intro.seen';
+const TIMERS_KEY = 'impasto.timers.v1';
+const APP_VERSION = '18';
 const TIME_STEPS = [1.5, 2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20, 24, 30, 36, 42, 48, 60, 72, 84, 96];
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -54,6 +56,7 @@ function styleDefaults(style, keep = {}) {
     prefTemp: style.method === 'biga' ? 18 : 20,
     bakeAt: keep.bakeAt ?? null,
     bakeAtAuto: keep.bakeAtAuto ?? false,
+    planLead: keep.planLead ?? 0, // Vorlaufzeit, für die der Backtermin zuletzt vorgeschlagen wurde
     done: {}
   };
   if (s.yeast === 'sauerteig') s.method = 'direkt';
@@ -66,7 +69,7 @@ state = Object.assign(styleDefaults(styleById(state.styleId)), state);
 
 let kbTab = 'mehl';
 let currentView = 'rechner';
-let timers = {}; // stepId -> { end, total }
+let timers = {}; // stepId -> { end, total, label, finished }
 let wakeLock = null;
 let cookMode = false;
 
@@ -145,37 +148,8 @@ function compute(st = state) {
 }
 
 // ============================================================
-// Illustrationen
+// Symbole (Pizza-Illustrationen: art.js)
 // ============================================================
-function styleArt(id) {
-  // Gemeinsame Bausteine: Verläufe (je Stil eigene IDs), Mozzarella-Flecken, Basilikum, Leopardenflecken.
-  const g = (n, c0, c1) => `<radialGradient id="${id}-${n}" cx="42%" cy="38%" r="75%"><stop offset="0" stop-color="${c0}"/><stop offset="1" stop-color="${c1}"/></radialGradient>`;
-  const cheese = (x, y, r) => `<ellipse cx="${x}" cy="${y}" rx="${r}" ry="${r * 0.82}" fill="#f6dc93"/><ellipse cx="${x - r * 0.25}" cy="${y - r * 0.3}" rx="${r * 0.55}" ry="${r * 0.4}" fill="#fff4cf" opacity=".9"/>`;
-  const leaf = (x, y, rot) => `<g transform="translate(${x} ${y}) rotate(${rot})"><path d="M0 -4.6 C3.4 -2.4 3.4 2.6 0 4.6 C-3.4 2.6 -3.4 -2.4 0 -4.6Z" fill="#4f9f4c"/><path d="M0 -3.6 V3.8" stroke="#2f7a34" stroke-width=".7"/></g>`;
-  const spot = (x, y, r = 1.4) => `<circle cx="${x}" cy="${y}" r="${r}" fill="#4a2a17" opacity=".85"/>`;
-  const shadow = '<ellipse cx="30" cy="55.5" rx="21" ry="2.6" fill="#000" opacity=".22"/>';
-  switch (id) {
-    case 'napoletana':
-      return `<svg viewBox="0 0 60 60"><defs>${g('c', '#f3c785', '#c9833f')}${g('s', '#f0583a', '#c4321c')}</defs>${shadow}<circle cx="30" cy="29" r="27" fill="url(#napoletana-c)"/><circle cx="30" cy="29" r="19.5" fill="url(#napoletana-s)"/>${cheese(23, 24, 5.4)}${cheese(37, 33, 5.8)}${cheese(31, 20, 3.2)}${cheese(24, 37, 3.4)}${leaf(36, 22, 35)}${leaf(22, 31, -50)}${leaf(31, 40, 80)}${spot(10, 28)}${spot(49, 21)}${spot(41, 50)}${spot(17, 46, 1.1)}${spot(13, 38, 1)}${spot(50, 36, 1.1)}</svg>`;
-    case 'canotto':
-      return `<svg viewBox="0 0 60 60"><defs>${g('c', '#f6cd8e', '#c9833f')}${g('s', '#f0583a', '#c4321c')}</defs>${shadow}<circle cx="30" cy="29" r="28" fill="url(#canotto-c)"/><circle cx="30" cy="29" r="28" fill="none" stroke="#e8a35a" stroke-width="1.2" stroke-dasharray="1 4.5" stroke-linecap="round"/><circle cx="30" cy="29" r="16" fill="url(#canotto-s)"/>${cheese(25, 25, 4.6)}${cheese(35, 33, 4.8)}${cheese(33, 22, 2.8)}${leaf(36, 26, 30)}${leaf(24, 34, -40)}${spot(8, 26)}${spot(52, 24)}${spot(47, 46, 1.2)}${spot(14, 45, 1.1)}${spot(30, 5.5, 1.1)}</svg>`;
-    case 'newyork':
-      return `<svg viewBox="0 0 60 60"><defs><linearGradient id="newyork-a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f7d487"/><stop offset="1" stop-color="#e9b557"/></linearGradient></defs><ellipse cx="30" cy="56" rx="14" ry="2" fill="#000" opacity=".2"/><path d="M30 55 L4.5 11 Q30 -0.5 55.5 11 Z" fill="url(#newyork-a)"/><path d="M4.5 11 Q30 -0.5 55.5 11 L52.5 16.5 Q30 6 7.5 16.5 Z" fill="#d9964f"/><path d="M4.5 11 Q30 -0.5 55.5 11" fill="none" stroke="#f0b873" stroke-width="1" opacity=".7"/><circle cx="23" cy="23" r="4.4" fill="#c2412a"/><circle cx="23" cy="23" r="2.6" fill="#a8321f"/><circle cx="37" cy="24.5" r="4.4" fill="#c2412a"/><circle cx="37" cy="24.5" r="2.6" fill="#a8321f"/><circle cx="30" cy="38" r="4.2" fill="#c2412a"/><circle cx="30" cy="38" r="2.5" fill="#a8321f"/><circle cx="29" cy="15" r="3.4" fill="#c2412a"/><path d="M18 30c3 2 5 0 8 1M33 17c3 1 5 0 6-1M26 44c2 1 3 0 4 0" stroke="#fff1c4" stroke-width="1.6" stroke-linecap="round" opacity=".8"/></svg>`;
-    case 'romana':
-      return `<svg viewBox="0 0 60 60"><defs>${g('c', '#ecb26f', '#bd7a38')}${g('s', '#ee5636', '#c4321c')}</defs>${shadow}<circle cx="30" cy="29" r="27" fill="url(#romana-c)"/><circle cx="30" cy="29" r="24.5" fill="url(#romana-s)"/>${cheese(21, 23, 4.8)}${cheese(39, 21, 5.2)}${cheese(35, 38, 4.6)}${cheese(20, 38, 4)}${leaf(29, 30, 20)}${leaf(44, 31, -60)}${leaf(28, 14, 100)}<circle cx="30" cy="29" r="26" fill="none" stroke="#7a4420" stroke-width=".6" opacity=".4"/></svg>`;
-    case 'teglia':
-      return `<svg viewBox="0 0 60 60"><defs><linearGradient id="teglia-m" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5a4338"/><stop offset="1" stop-color="#2d211b"/></linearGradient></defs><rect x="3" y="12" width="54" height="38" rx="4.5" fill="url(#teglia-m)"/><rect x="6" y="15" width="48" height="32" rx="3" fill="#e8b26e"/><rect x="9" y="18" width="42" height="26" rx="2.2" fill="#e8472b"/>${cheese(18, 25, 4.2)}${cheese(33, 34, 4.8)}${cheese(44, 24, 3.8)}${cheese(23, 38, 3)}${leaf(27, 23, 30)}${leaf(41, 36, -40)}${leaf(14, 38, 70)}<path d="M30 15.5v31" stroke="#c98545" stroke-width=".9" opacity=".5"/></svg>`;
-    case 'detroit':
-      return `<svg viewBox="0 0 60 60"><defs><linearGradient id="detroit-m" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5a4338"/><stop offset="1" stop-color="#2d211b"/></linearGradient></defs><rect x="4" y="9" width="52" height="43" rx="4.5" fill="url(#detroit-m)"/><rect x="7" y="12" width="46" height="37" rx="3" fill="#8a4b23"/><rect x="9.5" y="14.5" width="41" height="32" rx="2.2" fill="#f4d27c"/><path d="M9.5 18h41M9.5 22h41" stroke="#b5671f" stroke-width="2.4" opacity=".55"/><path d="M14 24.5h32M14 32h32M14 39.5h32" stroke="#cf3b24" stroke-width="3.6" stroke-linecap="round"/><path d="M14 24.5h32M14 32h32M14 39.5h32" stroke="#e8573a" stroke-width="1.3" stroke-linecap="round"/><circle cx="21" cy="28" r="2" fill="#9a2e1b"/><circle cx="39" cy="35.5" r="2" fill="#9a2e1b"/></svg>`;
-    case 'pfanne':
-      return `<svg viewBox="0 0 60 60"><defs>${g('c', '#e8aa66', '#b97433')}${g('s', '#ee5636', '#c4321c')}</defs><rect x="46" y="26" width="14" height="6.5" rx="3.2" fill="#241812"/><ellipse cx="26" cy="55" rx="19" ry="2.2" fill="#000" opacity=".2"/><circle cx="26" cy="29" r="25" fill="#2a1d17"/><circle cx="26" cy="29" r="22" fill="#3d2d25"/><circle cx="26" cy="29" r="20" fill="url(#pfanne-c)"/><circle cx="26" cy="29" r="16" fill="url(#pfanne-s)"/>${cheese(21, 25, 4.4)}${cheese(31, 33, 4.6)}${cheese(30, 22, 2.6)}${leaf(32, 27, 30)}${leaf(20, 34, -50)}</svg>`;
-    case 'lahmacun':
-      return `<svg viewBox="0 0 60 60"><defs>${g('c', '#e2a35e', '#b9742f')}<radialGradient id="lahmacun-m" cx="45%" cy="40%" r="70%"><stop offset="0" stop-color="#d8512a"/><stop offset="1" stop-color="#a8321a"/></radialGradient></defs>${shadow}<ellipse cx="30" cy="29" rx="28" ry="25.5" fill="url(#lahmacun-c)"/><ellipse cx="30" cy="29" rx="25" ry="22.5" fill="url(#lahmacun-m)"/><g fill="#6e2314" opacity=".55"><circle cx="18" cy="22" r="1.6"/><circle cx="26" cy="17" r="1.3"/><circle cx="35" cy="21" r="1.7"/><circle cx="43" cy="27" r="1.4"/><circle cx="21" cy="31" r="1.5"/><circle cx="31" cy="30" r="1.8"/><circle cx="39" cy="36" r="1.5"/><circle cx="25" cy="39" r="1.4"/><circle cx="34" cy="43" r="1.3"/><circle cx="15" cy="37" r="1.2"/></g><g fill="#5fae62"><circle cx="22" cy="26" r="1.3"/><circle cx="33" cy="25" r="1.1"/><circle cx="28" cy="35" r="1.4"/><circle cx="40" cy="31" r="1.1"/><circle cx="19" cy="35" r="1"/><circle cx="36" cy="40" r="1.2"/></g><g fill="#f3a04b" opacity=".8"><circle cx="24" cy="21" r=".9"/><circle cx="38" cy="26" r=".9"/><circle cx="30" cy="41" r=".9"/></g><path d="M48 44 q6 -2 8 4 q-5 5 -10 0z" fill="#f4d94e"/><path d="M49 45 q4 -1 5 3" stroke="#fff3a8" stroke-width=".8" fill="none"/></svg>`;
-    default:
-      return `<svg viewBox="0 0 60 60"><circle cx="30" cy="30" r="27" fill="#e3a868"/><circle cx="30" cy="30" r="19" fill="#e0482c"/></svg>`;
-  }
-}
-
 const ICONS = {
   water: '<svg viewBox="0 0 24 24"><path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z"/></svg>',
   flour: '<svg viewBox="0 0 24 24"><path d="M7 4h10l1 4v11a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V8z"/><path d="M6 8h12M10 13h4"/></svg>',
@@ -191,7 +165,11 @@ const ICONS = {
   cal: '<svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="16" rx="2"/><path d="M4 10h16M9 3v4M15 3v4M12 13v5M9.5 15.5h5"/></svg>',
   trash: '<svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>',
   open: '<svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',
-  reset: '<svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.5-5.8"/><path d="M4 4v4h4"/></svg>'
+  reset: '<svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.5-5.8"/><path d="M4 4v4h4"/></svg>',
+  back: '<svg viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>',
+  plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
+  minus: '<svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg>',
+  book: '<svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2.5"/><path d="M9 8h6M9 12h6M9 16h3.5"/></svg>'
 };
 
 // ============================================================
@@ -226,7 +204,7 @@ function fieldDef(key) {
 
 function displayValue(key, v) {
   const def = fieldDef(key);
-  if (key === 'totalHours') return `${fmt(v, v % 1 ? 1 : 0)}<span class="u">h${v >= 30 ? ' · ' + fmt(v / 24, v % 24 ? 1 : 0) + ' Tage' : ''}</span>`;
+  if (key === 'totalHours') return `${fmt(v, v % 1 ? 1 : 0)}<span class="u">h</span>${v >= 30 ? `<span class="u days">${fmt(v / 24, v % 24 ? 1 : 0)} Tage</span>` : ''}`;
   if (key === 'fridgeHours') return v === 0 ? 'keine' : `${fmt(v)}<span class="u">h</span>`;
   if (key === 'ballWeight') return `${fmt(v)}<span class="u">g</span>`;
   return `${fmt(v, def.dec || 0)}<span class="u">${def.unit}</span>`;
@@ -249,17 +227,37 @@ function pct(key, pos) {
   return ((pos - min) / (max - min) * 100).toFixed(1) + '%';
 }
 
-// "Empfohlen: 60–65 %" unter dem Regler; wird hervorgehoben, wenn der Wert außerhalb liegt.
+// "Empfohlen: 60–65 %" unter dem Regler, dazu eine grüne Markierung des Bereichs auf der Reglerbahn.
 const REC_KEYS = { hydration: ['hydration', '%'], salt: ['salt', '%'], oil: ['oil', '%'], sugar: ['sugar', '%'], ovenTemp: ['oven', '°C'], totalHours: ['hours', 'h'] };
-function recHtml(key, v) {
+function recFor(key) {
   const m = REC_KEYS[key];
-  const rec = m && RECOMMENDED[state.styleId] && RECOMMENDED[state.styleId][m[0]];
+  return (m && RECOMMENDED[state.styleId] && RECOMMENDED[state.styleId][m[0]]) || null;
+}
+function recHtml(key, v) {
+  const rec = recFor(key);
   if (!rec) return '';
   const [a, b] = rec;
+  const unit = REC_KEYS[key][1];
   const f = (n) => fmt(n, Number.isInteger(n) ? 0 : 1);
-  const text = a === b ? (a === 0 ? 'keins' : f(a) + ' ' + m[1]) : f(a) + '–' + f(b) + ' ' + m[1];
+  const text = a === b ? (a === 0 ? 'keins' : f(a) + ' ' + unit) : f(a) + '–' + f(b) + ' ' + unit;
+  // Den Ofen kann man sich nicht aussuchen: hier nur das Ideal nennen, nicht mahnen.
+  if (key === 'ovenTemp') return `Ideal für ${currentStyle().name}: <b>${text}</b>`;
   const outside = v < a - 1e-9 || v > b + 1e-9;
-  return `<span class="${outside ? 'out' : 'in'}">Empfohlen: ${text}${outside ? ' · dein Wert weicht ab' : ''}</span>`;
+  return `Empfohlen: <b>${text}</b>${outside ? ` <span class="out">· du liegst ${v < a ? 'darunter' : 'darüber'}</span>` : ''}`;
+}
+// Anteil 0…1 eines Werts auf der Reglerbahn (bei Zeitstufen zwischen den Stufen interpoliert).
+function trackShare(def, x) {
+  if (!def.steps) return Math.min(1, Math.max(0, (x - def.min) / (def.max - def.min)));
+  const S = def.steps, L = S.length - 1;
+  if (x <= S[0]) return 0;
+  for (let i = 1; i <= L; i++) if (x <= S[i]) return (i - 1 + (x - S[i - 1]) / (S[i] - S[i - 1])) / L;
+  return 1;
+}
+function bandHtml(key) {
+  const rec = recFor(key);
+  if (!rec) return '';
+  const def = fieldDef(key);
+  return `<i class="band" style="--a:${trackShare(def, rec[0]).toFixed(4)};--b:${trackShare(def, rec[1]).toFixed(4)}"></i>`;
 }
 
 function rangeField(key, label, sub = '', extra = '') {
@@ -271,13 +269,57 @@ function rangeField(key, label, sub = '', extra = '') {
     <div class="field" data-field="${key}">
       <div class="field-top">
         <label class="field-label" for="r-${key}">${label}${sub ? `<small>${sub}</small>` : ''}</label>
-        <div class="field-value" data-out="${key}">${displayValue(key, v)}</div>
+        <div class="field-ctl">
+          <button type="button" class="nudge" data-nudge="${key}" data-dir="-1" aria-label="${label} verringern">${ICONS.minus}</button>
+          <div class="field-value" data-out="${key}">${displayValue(key, v)}</div>
+          <button type="button" class="nudge" data-nudge="${key}" data-dir="1" aria-label="${label} erhöhen">${ICONS.plus}</button>
+        </div>
       </div>
-      <input type="range" id="r-${key}" data-key="${key}" min="${min}" max="${max}" step="${step}" value="${pos}" style="--p:${pct(key, pos)}">
+      <div class="slider"><input type="range" id="r-${key}" data-key="${key}" min="${min}" max="${max}" step="${step}" value="${pos}" style="--p:${pct(key, pos)}">${bandHtml(key)}</div>
       <div class="rec" data-rec="${key}">${recHtml(key, v)}</div>
       ${extra}
     </div>`;
 }
+
+// Einen Reglerwert setzen (vom Schieben oder von den Plus/Minus-Knöpfen) und Abhängiges nachziehen.
+let roomKeep = null; // Stunden außerhalb des Kühlschranks, die beim Ändern der Gesamtzeit erhalten bleiben
+function setField(key, v, skipKey) {
+  const prevTotal = state.totalHours;
+  if (key === 'ballWeight') { state.ballAuto = false; state.ballWeight = v; }
+  else state[key] = v;
+  if (key === 'totalHours') {
+    // Längere Gare wandert in den Kühlschrank, sonst läge der Teig plötzlich tagelang warm.
+    if (state.fridgeHours > 0) roomKeep = prevTotal - state.fridgeHours;
+    if (roomKeep != null) {
+      const f = Math.floor(state.totalHours - roomKeep);
+      state.fridgeHours = f >= 4 ? f : 0;
+    }
+  }
+  if (key === 'fridgeHours') roomKeep = null;
+  if (key === 'ovenTemp') syncOvenId(v);
+  refreshDynamic(skipKey);
+}
+function nudgeField(key, dir) {
+  const def = fieldDef(key);
+  const cur = key === 'ballWeight' ? effectiveBallWeight() : state[key];
+  let v;
+  if (def.steps) v = def.steps[Math.min(def.steps.length - 1, Math.max(0, nearestStepIndex(def.steps, cur) + dir))];
+  else {
+    // Auf das Raster des Reglers einrasten: von 2,3 geht es bei 0,5er-Schritten auf 2,5 bzw. 2,0.
+    const raw = cur / def.step;
+    const grid = dir > 0 ? Math.floor(raw + 1e-6) + 1 : Math.ceil(raw - 1e-6) - 1;
+    v = Math.min(def.max, Math.max(def.min, Number((grid * def.step).toFixed(2))));
+  }
+  if (v !== cur) setField(key, v);
+}
+
+// Schnellwahl für die Gare: [Titel, Untertitel, Gesamtstunden, davon Kühlschrank]
+function garePresets() {
+  if (state.styleId === 'lahmacun') return [['1,5 h', 'wie im Rezept', 1.5, 0], ['4 h', 'im Haus', 4, 0], ['24 h', 'im Kühlschrank', 24, 20]];
+  return [['8 h', 'im Haus', 8, 0], ['24 h', 'im Haus', 24, 0], ['24 h', 'im Kühlschrank', 24, 20], ['48 h', 'im Kühlschrank', 48, 45], ['72 h', 'im Kühlschrank', 72, 69]];
+}
+const presetFridge = (total, fridge) => Math.min(fridge, Math.max(0, Math.floor(total - Math.max(1, temperFor()))));
+function presetActive(total, fridge) { return state.totalHours === total && state.fridgeHours === presetFridge(total, fridge); }
 
 const SEG_LABELS = { yeast: 'Triebmittel', method: 'Methode', kneading: 'Kneten', temperHours: 'Vor dem Backen aus dem Kühlschrank', ballsLate: 'Wann werden die Kugeln geformt', autolyse: 'Autolyse' };
 
@@ -295,32 +337,40 @@ function seg(key, options, value) {
 function introHtml() {
   if (load(INTRO_KEY, false)) return '';
   return `
-    <div class="card" style="margin-top:14px">
+    <div class="card">
       <div class="info">
         <div class="info-icon ic-tip">${ICONS.tip}</div>
         <div>
           <h3>So funktioniert’s</h3>
-          <p>Stil wählen, Ofen einstellen, Teig und Gare anpassen – das Ergebnis rechnet sich live. Danach unten auf „Backplan“ tippen für die Schritt-für-Schritt-Anleitung mit Uhrzeiten.</p>
+          <p>Stil und Ofen wählen, fertig ist dein Rezept. Alles Weitere kannst du anpassen, die Mengen unten rechnen live mit. Im „Backplan“ steht dann, was du wann machst.</p>
           <div class="tip-apply"><button class="btn small tint" data-action="intro-hide">Verstanden</button></div>
         </div>
       </div>
     </div>`;
 }
 
+let convFlour = '';
+let convGuests = '';
+const advOpen = { teig: false, gare: false }; // aufgeklappte Bereiche bleiben beim Neuzeichnen offen
+let heroSwap = false;
+
 function renderRechner() {
   const style = currentStyle();
   const isRect = style.shape === 'rect';
   const isPan = style.shape !== 'round';
   const usesPref = state.method !== 'direkt' && state.yeast !== 'sauerteig';
+  const [, unitN] = unitsFor(style);
+  const stylesScroll = $('#styles') ? $('#styles').scrollLeft : null;
 
   const sizeFields = isRect
-    ? rangeField('panL', 'Blech-Länge') + rangeField('panW', 'Blech-Breite')
-    : rangeField('diameter', isPan ? 'Pfannen-Durchmesser' : 'Pizza-Durchmesser');
+    ? rangeField('panL', 'Blechlänge') + rangeField('panW', 'Blechbreite')
+    : rangeField('diameter', isPan ? 'Pfannendurchmesser' : 'Durchmesser');
 
-  const html = `
-    <section class="hero">
+  $('#view-rechner').innerHTML = `
+    <section class="hero home">
       <h1>Heute wird <em>Teig</em> gemacht.</h1>
-      <p>Stell deine Pizza ein – Mengen, Hefe, Wassertemperatur und Backplan rechnen sich live.</p>
+      <p>Mengen, Hefe, Wassertemperatur und Zeitplan, passend zu deinem Ofen.</p>
+      <div class="hero-pizza ${heroSwap ? 'swap' : ''}">${styleArt(style.id)}</div>
     </section>
 
     ${introHtml()}
@@ -329,9 +379,9 @@ function renderRechner() {
       <div class="styles" id="styles">
         ${STYLES.map((s) => `
           <button class="style-card ${s.id === style.id ? 'active' : ''}" data-style="${s.id}" aria-pressed="${s.id === style.id}">
-            <div class="art">${styleArt(s.id)}</div>
-            <div class="name">${s.name}</div>
-            <div class="tag">${s.tag}</div>
+            <span class="art" style="display:block">${styleArt(s.id)}</span>
+            <span class="name">${s.name}</span>
+            <span class="tag">${s.tag}</span>
           </button>`).join('')}
       </div>
       <p class="style-desc">${style.desc}</p>
@@ -343,11 +393,10 @@ function renderRechner() {
         <div class="ovens">
           ${OVENS.map((o) => `
             <button class="oven ${o.id === state.ovenId ? 'active' : ''}" data-oven="${o.id}" aria-pressed="${o.id === state.ovenId}">
-              <div class="t">${o.name}</div><div class="s">${o.sub}</div><div class="deg">bis ${o.temp} °C</div>
+              <span class="t">${o.name}</span><span class="s">${o.sub}</span><span class="deg">bis ${o.temp} °C</span>
             </button>`).join('')}
         </div>
-        ${rangeField('ovenTemp', 'Temperatur', 'Was dein Ofen wirklich schafft',
-          `<div class="ideal-band">Standard für ${style.name}: <b>${style.oven} °C</b></div>`)}
+        ${rangeField('ovenTemp', 'Temperatur', 'was dein Ofen wirklich schafft')}
       </div>
     </section>
 
@@ -355,11 +404,11 @@ function renderRechner() {
       <div class="section-head"><span class="section-num">3</span><h2 class="section-title">Wie viel?</h2></div>
       <div class="card">
         <div class="row">
-          <div class="field-label">${isPan ? (isRect ? 'Anzahl Bleche' : 'Anzahl Pfannen') : 'Anzahl Pizzen'}<small>${isPan ? 'je ein Teigling' : 'eine Teigkugel pro Pizza'}</small></div>
+          <div class="field-label">Anzahl ${unitN}<small>${isPan ? 'je ein Teigling' : 'eine Teigkugel pro Stück'}</small></div>
           <div class="stepper">
-            <button data-action="count-" aria-label="weniger">−</button>
-            <div class="num" data-out="count">${state.count}</div>
-            <button data-action="count+" aria-label="mehr">+</button>
+            <button data-action="count-" aria-label="weniger">${ICONS.minus}</button>
+            <div class="num" data-out="count" aria-live="polite">${state.count}</div>
+            <button data-action="count+" aria-label="mehr">${ICONS.plus}</button>
           </div>
         </div>
         <div class="divider"></div>
@@ -372,8 +421,7 @@ function renderRechner() {
     <section class="section">
       <div class="section-head"><span class="section-num">4</span><h2 class="section-title">Teig</h2></div>
       <div class="card">
-        ${rangeField('hydration', 'Hydration', 'Wasser im Verhältnis zum Mehl',
-          `<div class="ideal-band">Standard für ${style.name}: <b>${style.hydration} %</b></div>`)}
+        ${rangeField('hydration', 'Hydration', 'Wasser im Verhältnis zum Mehl')}
         <div class="divider"></div>
         <div class="field">
           <div class="field-top"><div class="field-label">Triebmittel</div></div>
@@ -399,19 +447,19 @@ function renderRechner() {
           ${rangeField('prefHours', 'Reifezeit Vorteig')}
           ${rangeField('prefTemp', 'Temperatur Vorteig', state.method === 'biga' ? 'klassisch 16–18 °C (kühler Raum)' : 'Raumtemperatur, oder 4 °C im Kühlschrank')}
         ` : ''}
-        <details class="adv" ${state._advOpen ? 'open' : ''} data-adv>
-          <summary>Salz, Öl, Zucker & mehr</summary>
+        <details class="adv" ${advOpen.teig ? 'open' : ''} data-adv="teig">
+          <summary>Salz, Öl, Zucker, Kneten</summary>
           <div class="adv-body">
             ${rangeField('salt', 'Salz')}
             ${rangeField('oil', 'Olivenöl')}
             ${rangeField('sugar', 'Zucker / Honig', 'für Bräunung im Backofen')}
-            ${rangeField('waste', 'Zugabe für Teigreste', 'was in Schüssel & an Händen hängen bleibt')}
+            ${rangeField('waste', 'Zugabe für Reste', 'was in Schüssel und an Händen hängen bleibt')}
             <div class="field">
               <div class="field-top"><div class="field-label">Kneten</div></div>
-              ${seg('kneading', [{ value: 'hand', label: 'Von Hand' }, { value: 'maschine', label: 'Maschine', sub: 'Küchenmaschine' }, { value: 'spirale', label: 'Spiralkneter', sub: 'Ooni, Profi' }], state.kneading)}
+              ${seg('kneading', [{ value: 'hand', label: 'Von Hand' }, { value: 'maschine', label: 'Maschine', sub: 'Haushalt' }, { value: 'spirale', label: 'Spiralkneter', sub: 'Ooni, Profi' }], state.kneading)}
             </div>
             <div class="field">
-              <div class="field-top"><div class="field-label">Autolyse<small>Mehl und Wasser vorab mischen, 30 Minuten ruhen lassen. Das Kneten wird danach leichter.</small></div></div>
+              <div class="field-top"><div class="field-label">Autolyse<small>Mehl und Wasser vorab mischen und 30 Minuten ruhen lassen. Das Kneten wird danach leichter.</small></div></div>
               ${seg('autolyse', [{ value: '0', label: 'Aus' }, { value: '1', label: '30 Minuten', sub: 'nur Direktteig' }], state.autolyse ? '1' : '0')}
             </div>
             <div class="note">${style.note}</div>
@@ -423,63 +471,69 @@ function renderRechner() {
     <section class="section">
       <div class="section-head"><span class="section-num">5</span><h2 class="section-title">Gare</h2><span class="section-hint">wie lange ruht der Teig?</span></div>
       <div class="card">
-        ${rangeField('totalHours', 'Gesamte Gehzeit', 'vom Kneten bis zum Backen')}
-        ${rangeField('fridgeHours', 'Davon im Kühlschrank', 'kalte Gare = mehr Aroma, leichter verdaulich')}
-        <div class="field" id="temperField">
-          <div class="field-top"><div class="field-label">Vor dem Backen aus dem Kühlschrank<small>Ooni, Gozney und Baking Steel empfehlen 2–5 Stunden im Haus. Manche Profis backen direkt kalt (nur Rundpizza).</small></div></div>
-          ${seg('temperHours', [{ value: '0', label: 'Direkt kalt', sub: 'sofort', disabled: style.shape !== 'round' }, { value: '2', label: '2 Std.', sub: 'im Haus' }, { value: '3', label: '3 Std.', sub: 'im Haus' }, { value: '5', label: '5 Std.', sub: 'im Haus' }], String(temperFor()))}
+        <div class="presets" role="group" aria-label="Schnellwahl Gehzeit">
+          ${garePresets().map(([t, sub, h, f]) => `<button type="button" class="preset" data-gare="${h}|${f}"><b>${t}</b><span>${sub}</span></button>`).join('')}
         </div>
-        <div class="field" id="ballsField">
-          <div class="field-top"><div class="field-label">Wann werden die Kugeln geformt?<small>Bei langer Kaltgare formen manche den Teig erst nach der Hälfte (max. 24 h) zu Kugeln</small></div></div>
-          ${seg('ballsLate', [{ value: '0', label: 'Gleich', sub: 'Kugeln gehen kalt' }, { value: '1', label: 'Nach der Hälfte', sub: 'erst ganzer Teig kalt' }], state.ballsLate ? '1' : '0')}
+        ${rangeField('totalHours', 'Gesamte Gehzeit', 'vom Kneten bis zum Backen')}
+        ${rangeField('fridgeHours', 'Davon im Kühlschrank', 'kalte Gare gibt mehr Aroma')}
+        <div class="field" id="temperField">
+          <div class="field-top"><div class="field-label">Vor dem Backen aus dem Kühlschrank<small>Ooni, Gozney und Baking Steel empfehlen 2–5 Stunden. Manche Profis backen direkt kalt (nur Rundpizza).</small></div></div>
+          ${seg('temperHours', [{ value: '0', label: 'Direkt', sub: 'kalt backen', disabled: isPan }, { value: '2', label: '2 h', sub: 'im Haus' }, { value: '3', label: '3 h', sub: 'im Haus' }, { value: '5', label: '5 h', sub: 'im Haus' }], String(temperFor()))}
         </div>
         ${rangeField('roomTemp', 'Raumtemperatur', 'deine Küche')}
-        <div class="ferment-bar" data-out="fermentBar"></div>
+        <div class="ferment-bar" data-out="fermentBar" aria-hidden="true"></div>
         <div class="ferment-legend">
           ${usesPref ? '<span><i style="background:#d9b56a"></i>Vorteig</span>' : ''}
-          <span><i style="background:#f47a45"></i>Im Haus (Raumtemperatur)</span>
-          <span><i style="background:#5a9bd8"></i>Im Kühlschrank</span>
+          <span><i style="background:#f58050"></i>Im Haus</span>
+          <span><i style="background:#6fabdf"></i>Im Kühlschrank</span>
         </div>
         <div class="rest-list" data-out="restList"></div>
-        <details class="adv">
-          <summary>Kühlschrank-Temperatur</summary>
-          <div class="adv-body">${rangeField('fridgeTemp', 'Kühlschrank', 'meist 4–6 °C')}</div>
+        <details class="adv" ${advOpen.gare ? 'open' : ''} data-adv="gare">
+          <summary>Kugeln und Kühlschrank-Temperatur</summary>
+          <div class="adv-body">
+            <div class="field" id="ballsField">
+              <div class="field-top"><div class="field-label">Wann werden die Kugeln geformt?<small>Bei langer Kaltgare formen manche erst nach der Hälfte (höchstens 24 h)</small></div></div>
+              ${seg('ballsLate', [{ value: '0', label: 'Gleich', sub: 'Kugeln gehen kalt' }, { value: '1', label: 'Nach der Hälfte', sub: 'erst ganzer Teig' }], state.ballsLate ? '1' : '0')}
+            </div>
+            ${rangeField('fridgeTemp', 'Kühlschrank', 'meist 4–6 °C')}
+          </div>
         </details>
       </div>
     </section>
 
     <div id="result-area"></div>
-    <div class="section" id="converter-section">
+
+    <section class="section">
       <div class="card" id="converter">
-        <div class="info">
-          <div class="info-icon ic-flour">${ICONS.flour}</div>
-          <div style="flex:1;min-width:0">
-            <h3>Mengenumrechner</h3>
-            <p>Du hast nur eine bestimmte Menge Mehl? Dann zeige ich, wie viele Pizzen sich daraus machen lassen.</p>
-          </div>
+        <h3 class="card-title">Andersherum rechnen</h3>
+        <p class="card-sub">Vom Mehl oder von den Gästen zur Anzahl.</p>
+        <div class="conv-inputs">
+          <div><label class="field-label" for="conv-flour">Mehl in Gramm</label>
+            <input class="text-input" id="conv-flour" type="number" inputmode="numeric" min="50" max="20000" step="10" placeholder="z. B. 600" value="${esc(convFlour)}"></div>
+          <div><label class="field-label" for="conv-guests">Personen</label>
+            <input class="text-input" id="conv-guests" type="number" inputmode="numeric" min="1" max="40" step="1" placeholder="z. B. 4" value="${esc(convGuests)}"></div>
         </div>
-        <label class="field-label" for="conv-flour" style="display:block;margin-top:12px">Mehl, das du hast (in Gramm)</label>
-        <input class="text-input" id="conv-flour" type="number" inputmode="numeric" min="50" max="20000" step="10" placeholder="z. B. 600" value="${convFlour || ''}">
         <div class="conv-out" data-out="convOut" aria-live="polite"></div>
-        <label class="field-label" for="conv-guests" style="display:block;margin-top:16px">Oder: Wie viele Personen essen mit?</label>
-        <input class="text-input" id="conv-guests" type="number" inputmode="numeric" min="1" max="40" step="1" placeholder="z. B. 4" value="${convGuests || ''}">
         <div class="conv-out" data-out="guestOut" aria-live="polite"></div>
-        <button class="btn block ghost" style="margin-top:14px" data-action="open-orders">Bestell-Menü für deine Gäste</button>
+        <button class="btn block ghost stack" data-action="open-orders">Bestell-Menü für deine Gäste</button>
       </div>
-    </div>
-    <div class="section"><button class="btn block ghost" data-action="reset-all">${ICONS.reset}Alle Einstellungen zurücksetzen</button></div>
-    <p class="foot">Impasto · dein Pizzateig-Rechner · alle Angaben sind Richtwerte – vertrau am Ende dem Fingertest.<br>Empfehlungen unter den Reglern stammen aus Quellen und Rezepten und sind nicht alle mehrfach belegt.<br><a href="rechtliches.html" class="foot-link">Info & Rechtliches · Datenschutz</a></p>
+    </section>
+    <p class="foot">Alle Angaben sind Richtwerte, am Ende zählt der Fingertest. Die Empfehlungen stammen aus Rezepten und Fachquellen und sind nicht alle mehrfach belegt.<br><a href="rechtliches.html" class="foot-link">Info, Rechtliches und Datenschutz</a></p>
   `;
-  $('#view-rechner').innerHTML = html;
+  heroSwap = false;
   refreshDynamic();
-  // aktiven Stil sichtbar scrollen
-  const active = $('#styles .style-card.active');
-  if (active) active.scrollIntoView({ block: 'nearest', inline: 'center' });
+  const pre = $('.presets'), preOn = $('.preset.active');
+  if (pre && preOn) pre.scrollLeft = preOn.offsetLeft - pre.offsetLeft - (pre.clientWidth - preOn.offsetWidth) / 2;
+  // Beim ersten Zeichnen den aktiven Stil zeigen, danach die Position des Karussells behalten.
+  const box = $('#styles'), active = $('#styles .style-card.active');
+  if (box && stylesScroll != null) box.scrollLeft = stylesScroll;
+  if (box && active) {
+    const l = active.offsetLeft - box.offsetLeft, r = l + active.offsetWidth;
+    if (l < box.scrollLeft + 16 || r > box.scrollLeft + box.clientWidth - 16) box.scrollLeft = l - (box.clientWidth - active.offsetWidth) / 2;
+  }
 }
 
 // ---- Mengenumrechner: aus vorhandenem Mehl die Anzahl der Pizzen ableiten ----
-let convFlour = '';
-let convGuests = '';
 // Bezeichnung der Portion je Stil: Pizza, Fladen (Lahmacun), Pfanne oder Blech.
 function unitsFor(st) {
   if (st.id === 'lahmacun') return ['Fladen', 'Fladen'];
@@ -536,6 +590,17 @@ function updateGuests() {
 }
 
 // Aktualisiert alles, was sich beim Schieben ändert, ohne die Regler neu aufzubauen.
+// Zahl und Einheit gehören zusammen: "22 °C" darf nicht am Zeilenende auseinanderbrechen.
+function keepUnits(root) {
+  if (!root) return;
+  const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  while (w.nextNode()) {
+    const n = w.currentNode, t = n.nodeValue;
+    const u = t.replace(/(\d) (?=(?:°C|%|g|kg|h|cm|min|Min|Minuten|Stunden|Sekunden|Tage|Uhr)(?![A-Za-zäöüß]))/g, '$1\u00a0');
+    if (u !== t) n.nodeValue = u;
+  }
+}
+
 function refreshDynamic(skipKey) {
   const style = currentStyle();
   state.fridgeHours = Math.max(0, Math.min(state.fridgeHours, fieldDef('fridgeHours').max));
@@ -573,11 +638,43 @@ function refreshDynamic(skipKey) {
   renderResult(r);
   updateConverter(r);
   updateGuests();
+  updateLivebar(r);
+  keepUnits($('#view-rechner'));
+  $$('[data-gare]').forEach((b) => {
+    const [h, f] = b.dataset.gare.split('|').map(Number);
+    const on = presetActive(h, f);
+    b.classList.toggle('active', on); b.setAttribute('aria-pressed', on);
+  });
   persist();
 }
 
-// Wie lange nach dem Kühlschrank im Haus akklimatisiert wird. Blech- und Pfannenpizza
-// brauchen immer mindestens 2 Stunden, weil der Teig erst in die Form muss und dort aufgeht.
+// ---- Live-Leiste: die wichtigsten Mengen über der Navigation, solange das Rezept noch nicht zu sehen ist ----
+function updateLivebar(r) {
+  const y = state.yeast === 'sauerteig'
+    ? [['Mehl', r.addFlour], ['Wasser', r.addWater], ['Salz', r.salt], ['Anstellgut', r.starter]]
+    : [['Mehl', r.flour], ['Wasser', r.water], ['Salz', r.salt], ['Hefe', r.yeast]];
+  $('#livebar').innerHTML = y.map(([n, g]) => `<span>${grams(g)} g<small>${n}</small></span>`).join('');
+  placeLivebar();
+}
+function placeLivebar() {
+  const bar = $('#livebar'), res = $('.result');
+  let show = false;
+  if (currentView === 'rechner' && !guestMenu && res && window.scrollY > 140) show = res.getBoundingClientRect().top > window.innerHeight - 200;
+  bar.classList.toggle('show', show);
+  bar.toggleAttribute('inert', !show);
+}
+let scrollTick = false;
+window.addEventListener('scroll', () => {
+  if (scrollTick) return;
+  scrollTick = true;
+  requestAnimationFrame(() => {
+    scrollTick = false;
+    $('#topbar').classList.toggle('scrolled', window.scrollY > 6);
+    placeLivebar();
+  });
+}, { passive: true });
+window.addEventListener('resize', placeLivebar);
+
 // Kugeln erst nach der ersten Kaltphase formen (nur Rundpizza, ab 30 h Kühlschrank). Die erste Kaltphase dauert höchstens 24 h.
 function lateBalls(r) {
   return !!state.ballsLate && currentStyle().shape === 'round' && r.fridgeHours >= 30;
@@ -606,6 +703,8 @@ function splitFor(r) {
   return splitRoomTime(r.roomHours, r.fridgeHours, temperFor());
 }
 
+// Wie lange nach dem Kühlschrank im Haus akklimatisiert wird. Blech- und Pfannenpizza
+// brauchen immer mindestens 2 Stunden, weil der Teig erst in die Form muss und dort aufgeht.
 function temperFor() {
   return currentStyle().shape === 'round' ? Number(state.temperHours) : Math.max(Number(state.temperHours), 2);
 }
@@ -620,6 +719,7 @@ const REST_ICONS = {
 function restPhases(r) {
   const split = splitFor(r);
   const isRound = currentStyle().shape === 'round';
+  const inForm = currentStyle().shape === 'rect' ? 'Im Blech aufgehen' : 'In der Pfanne aufgehen';
   const out = [];
   if (r.pref) {
     const cold = state.prefTemp <= 8;
@@ -637,13 +737,13 @@ function restPhases(r) {
       out.push({ where: 'kalt', title: isRound ? 'Kugeln im Kühlschrank' : 'Teig im Kühlschrank', sub: `bei ${state.fridgeTemp} °C, luftdicht abgedeckt`, hours: r.fridgeHours });
     }
     if (split.after > 0) {
-      out.push({ where: 'haus', title: isRound ? 'Akklimatisieren' : 'Im Blech aufgehen', sub: `im Haus bei ${state.roomTemp} °C, abgedeckt`, hours: split.after });
+      out.push({ where: 'haus', title: isRound ? 'Akklimatisieren' : inForm, sub: `im Haus bei ${state.roomTemp} °C, abgedeckt`, hours: split.after });
     } else {
       out.push({ where: 'ofen', title: 'Kalt backen', sub: 'direkt aus dem Kühlschrank in den Ofen', hours: 0 });
     }
   } else {
     out.push({ where: 'haus', title: 'Stockgare', sub: `im Haus bei ${state.roomTemp} °C, abgedeckt in der Schüssel`, hours: split.before });
-    out.push({ where: 'haus', title: isRound ? 'Teigkugeln gehen' : 'Im Blech aufgehen', sub: `im Haus bei ${state.roomTemp} °C, abgedeckt`, hours: split.after });
+    out.push({ where: 'haus', title: isRound ? 'Teigkugeln gehen' : inForm, sub: `im Haus bei ${state.roomTemp} °C, abgedeckt`, hours: split.after });
   }
   return out;
 }
@@ -673,9 +773,8 @@ function renderFermentBar(r) {
     parts.push(['fb-room', split.before, 'Stockgare ' + hoursText(split.before)]);
     parts.push(['fb-room', split.after, 'Kugeln ' + hoursText(split.after)]);
   }
-  bar.innerHTML = parts.map(([cls, h, label]) => `<div class="${cls}" style="flex-grow:${Math.max(h, 0.0001)}" title="${label}">${h >= 2.5 ? label : ''}</div>`).join('');
-  // Trenner zwischen gleichfarbigen Abschnitten
-  $$('.fb-room + .fb-room', bar).forEach((el) => { el.style.boxShadow = 'inset 2px 0 0 rgba(0,0,0,.18)'; });
+  const total = parts.reduce((a, x) => a + x[1], 0);
+  bar.innerHTML = parts.map(([cls, h, label]) => `<div class="${cls}" style="flex-grow:${Math.max(h, 0.0001)}" title="${label}">${h / total * 250 >= String(label).length * 7.5 ? label : ''}</div>`).join('');
 }
 
 function yeastHint(r) {
@@ -693,12 +792,17 @@ function yeastHint(r) {
   return '';
 }
 
-function ingRow(name, amount, color, meta = '', cls = '') {
-  return `<div class="ing ${cls}">
-    <div class="ing-name"><span class="ing-dot" style="background:${color}"></span>${name}</div>
-    <div class="ing-amount">${grams(amount)}<span class="u">g</span></div>
-    ${meta ? `<div class="ing-meta">${meta}</div>` : ''}
-  </div>`;
+// Beim Abwiegen abgehakte Zutaten. Der Schlüssel enthält die Menge: ändert sich das Rezept, ist der Haken weg.
+const weighed = new Set();
+function ingRow(name, amount, color, meta = '', group = '') {
+  const key = `${group}|${name}|${grams(amount)}`;
+  const on = weighed.has(key);
+  return `<button type="button" class="ing ${on ? 'weighed' : ''}" data-weigh="${esc(key)}" aria-pressed="${on}">
+    <span class="ing-dot" style="background:${color}">${ICONS.check}</span>
+    <span class="ing-name">${name}</span>
+    <span class="ing-amount">${grams(amount)}<span class="u">g</span></span>
+    ${meta ? `<span class="ing-meta">${meta}</span>` : ''}
+  </button>`;
 }
 
 const COLORS = { flour: '#f2e4c8', water: '#6fb6e8', salt: '#cfd6dc', yeast: '#e8b75a', oil: '#b7c34a', sugar: '#f0a6b8', starter: '#d9b56a' };
@@ -708,7 +812,6 @@ function renderResult(r) {
   const yName = YEASTS[state.yeast].name;
   const bw = effectiveBallWeight();
   const sizeText = style.shape === 'rect' ? `${state.panL} × ${state.panW} cm` : `${state.diameter} cm`;
-  const label = style.shape === 'round' ? (state.count === 1 ? 'Pizza' : 'Pizzen') : style.shape === 'rect' ? (state.count === 1 ? 'Blech' : 'Bleche') : (state.count === 1 ? 'Pfanne' : 'Pfannen');
 
   let ingredients = '';
   if (r.pref) {
@@ -716,9 +819,9 @@ function renderResult(r) {
     ingredients = `
       <div class="ing-group">
         <div class="ing-group-title">${pname} · ${hoursText(r.pref.hours)} vorher ansetzen</div>
-        ${ingRow('Mehl', r.pref.flour, COLORS.flour)}
-        ${ingRow('Wasser', r.pref.water, COLORS.water)}
-        ${ingRow(yName, r.pref.yeast, COLORS.yeast, fmt(r.pref.yeastPct * (state.yeast === 'trocken' ? 1 / 3 : 1), 2) + ' % vom Vorteig-Mehl · ' + yeastHint({ yeastType: state.yeast, yeast: r.pref.yeast }))}
+        ${ingRow('Mehl', r.pref.flour, COLORS.flour, '', 'v')}
+        ${ingRow('Wasser', r.pref.water, COLORS.water, '', 'v')}
+        ${ingRow(yName, r.pref.yeast, COLORS.yeast, fmt(r.pref.yeastPct * (state.yeast === 'trocken' ? 1 / 3 : 1), 2) + ' % vom Vorteig-Mehl · ' + yeastHint({ yeastType: state.yeast, yeast: r.pref.yeast }), 'v')}
       </div>
       <div class="ing-group">
         <div class="ing-group-title">Hauptteig</div>
@@ -749,7 +852,7 @@ function renderResult(r) {
   }
 
   const solution = r.yeastSolution && !r.pref ? `
-    <div class="note" style="margin-top:12px"><b>Keine Feinwaage?</b> Löse 1 g ${yName} in 100 g Wasser und gib davon <b>${grams(r.yeastSolution.take)} g</b> in den Teig. Das Wasser daraus zählt zur Wassermenge, gib also entsprechend weniger Wasser zu.</div>` : '';
+    <div class="note"><b>Keine Feinwaage?</b> Löse 1 g ${yName} in 100 g Wasser und gib davon <b>${grams(r.yeastSolution.take)} g</b> in den Teig. Das Wasser daraus zählt zur Wassermenge, gib also entsprechend weniger Wasser zu.</div>` : '';
 
   const rec = r.flourRec;
   const wMid = (rec.w[0] + rec.w[1]) / 2;
@@ -772,26 +875,28 @@ function renderResult(r) {
   const ovenObj = OVENS.find((o) => o.id === state.ovenId);
 
   $('#result-area').innerHTML = `
-    <section class="result" aria-live="polite">
+    <section class="result" id="result" aria-label="Dein Rezept">
       <div class="result-art">${styleArt(style.id)}</div>
       <div class="result-eyebrow">Dein Rezept</div>
       <div class="result-title">${state.count} × ${style.name}</div>
-      <div class="result-sub">${grams(bw)} g pro ${style.shape === 'round' ? 'Kugel' : 'Teigling'} · ${sizeText} · ${hoursLong(state.totalHours)} Gare</div>
+      <div class="result-sub">${grams(bw)} g pro ${style.id === 'lahmacun' ? 'Fladen' : style.shape === 'round' ? 'Kugel' : 'Teigling'} · ${sizeText}<br>${hoursLong(state.totalHours)} Gare</div>
       <div class="ingredients">${ingredients}</div>
+      <p class="ing-hint">Beim Abwiegen antippen, dann ist die Zutat abgehakt.</p>
       ${solution}
       <div class="stats">
         <div class="stat"><div class="v">${fmt(state.hydration)} %</div><div class="l">Hydration</div></div>
         <div class="stat"><div class="v">${fmt(r.doughTotal)} g</div><div class="l">Teig gesamt</div></div>
-        <div class="stat"><div class="v">${r.ddt} °C</div><div class="l">Ziel-Teigtemp.</div></div>
+        <div class="stat"><div class="v">${r.ddt} °C</div><div class="l">Teig nach Kneten</div></div>
       </div>
       <div class="result-actions">
-        <button class="btn primary" data-action="goto-plan">${ICONS.plan}Backplan</button>
+        <button class="btn primary" data-action="goto-plan">${ICONS.plan}Zum Backplan</button>
         <button class="btn ghost" data-action="share">${ICONS.share}Teilen</button>
       </div>
     </section>
+    ${tipsHtml || warnHtml ? `<div class="stack">${warnHtml}${tipsHtml}</div>` : ''}
     ${style.topping === 'lahmacun' ? lahmacunMassHtml() : ''}
 
-    <div class="section">
+    <div class="stack">
       <div class="card">
         <div class="info">
           <div class="info-icon ic-water">${ICONS.water}</div>
@@ -807,7 +912,7 @@ function renderResult(r) {
           <div class="info-icon ic-flour">${ICONS.flour}</div>
           <div style="flex:1">
             <h3>Welches Mehl?</h3>
-            <p style="color:var(--text);font-weight:600;margin-bottom:4px">${rec.best}</p>
+            <p style="margin-bottom:4px"><b style="color:var(--text)">${rec.best}</b></p>
             <p>${rec.supermarket}</p>
             <div class="meter">${[1, 2, 3, 4, 5].map((i) => `<span class="${i <= meterOn ? 'on' : ''}"></span>`).join('')}</div>
             <div class="meter-labels"><span>schwach</span><span>benötigt ca. W ${rec.w[0]}–${rec.w[1]}</span><span>stark</span></div>
@@ -820,12 +925,10 @@ function renderResult(r) {
           <div>
             <h3>Backen</h3>
             <div class="big">${bakeTxt}</div>
-            <p>bei ${state.ovenTemp} °C · ${ovenObj ? ovenObj.name : ''} · ${r.preheat} min vorheizen${state.ovenTemp >= 380 ? ' (Stein mit IR-Thermometer prüfen)' : ' auf höchster Stufe'}</p>
+            <p>bei ${state.ovenTemp} °C im ${ovenObj ? ovenObj.name.replace(' + Stein', ' mit Stein') : 'Ofen'}. ${r.preheat} min vorheizen${state.ovenTemp >= 380 ? ', Stein mit dem Infrarot-Thermometer prüfen.' : ' auf höchster Stufe.'}</p>
           </div>
         </div>
       </div>
-      ${tipsHtml}
-      ${warnHtml}
     </div>`;
 }
 
@@ -1143,29 +1246,127 @@ function toLocalInput(d) {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
-function renderPlan() {
-  // Ohne gewählten Zeitpunkt den Vorschlag festhalten, sonst ändern sich Uhrzeiten und Häkchen bei jedem Reglerzug.
-  // Ein automatisch gesetzter Zeitpunkt wird neu vorgeschlagen, sobald er nicht mehr zur Vorlaufzeit passt (z. B. am nächsten Tag).
-  if (!state.bakeAt || (state.bakeAtAuto && new Date(state.bakeAt) < new Date(Date.now() + planLeadHours() * 3600000))) {
-    state.bakeAt = defaultBakeAt().toISOString(); state.bakeAtAuto = true; persist();
+// Vorschlag für den Backtermin nur dann erneuern, wenn er wirklich nicht mehr passt. Wer schon angefangen hat
+// (oder nur etwas später dran ist), behält seinen Termin.
+function ensureBakeAt() {
+  const lead = planLeadHours();
+  const now = Date.now();
+  if (state.bakeAt) {
+    const at = new Date(state.bakeAt).getTime();
+    const over = at + 12 * 3600000 < now; // Termin liegt länger zurück
+    const changed = state.bakeAtAuto && state.planLead !== lead && !planStarted() && at < now + lead * 3600000;
+    if (Number.isFinite(at) && !over && !changed) return;
+    if (over) state.done = {};
   }
+  state.bakeAt = defaultBakeAt().toISOString(); state.bakeAtAuto = true; state.planLead = lead;
+  persist();
+}
+// Gibt es für den aktuellen Termin schon abgehakte Schritte?
+function planStarted() {
+  if (!state.bakeAt) return false;
+  const k = planKey();
+  return Object.keys(state.done || {}).some((x) => x.startsWith(k));
+}
+
+const planOpen = new Set(); // aufgeklappte Schritte
+let planOpenFor = '';       // für welchen Plan die Auswahl gilt
+
+// Welcher Schritt ist dran? Erst ein fälliger, noch offener Schritt, sonst der nächste kommende.
+function planFocus(steps) {
+  const k = planKey(), now = new Date();
+  const open = steps.filter((s) => !state.done[k + s.id]);
+  const due = open.filter((s) => s.at <= now);
+  const step = due.length ? due[due.length - 1] : open[0] || null;
+  return { step, due: due.length > 0, done: steps.length - open.length, total: steps.length };
+}
+
+function nextCardHtml(steps) {
+  const f = planFocus(steps);
+  const bar = `<div class="progress"><i style="width:${Math.round(f.done / f.total * 100)}%"></i></div><span class="progress-text">${f.done} von ${f.total} Schritten erledigt</span>`;
+  if (!f.step) {
+    return `<section class="next" id="next-card">
+      <div class="next-eyebrow">Alles erledigt</div>
+      <h2>Guten Appetit!</h2>
+      <p>Halte fest, wie die Pizza geworden ist, dann wird die nächste noch besser.</p>
+      ${bar}
+      <div class="btn-row"><button class="btn primary" data-action="diary-new">${ICONS.book}Ins Tagebuch eintragen</button></div>
+    </section>`;
+  }
+  const at = f.step.at;
+  return `<section class="next" id="next-card">
+    <div class="next-eyebrow">${f.due ? 'Jetzt dran' : 'Als Nächstes'}</div>
+    <h2>${f.step.title}</h2>
+    <p>${dayLabel(at)}, ${clock(at)} Uhr${f.due ? '' : ' · ' + relTime(at)}</p>
+    ${bar}
+    <div class="btn-row">
+      <button class="btn primary" data-action="next-show" data-id="${f.step.id}">Anleitung</button>
+      <button class="btn ghost" data-action="toggle-done" data-id="${f.step.id}">${ICONS.check}Erledigt</button>
+    </div>
+  </section>`;
+}
+
+function stepHtml(s, focusId, last) {
+  const done = !!state.done[planKey() + s.id];
+  const open = planOpen.has(s.id);
+  const secs = s.timerSec || (s.timer ? s.timer * 60 : 0);
+  return `
+    <div class="step ${done ? 'done' : ''} ${s.id === focusId ? 'now' : ''} ${last ? 'last' : ''}" data-step="${s.id}">
+      <div class="step-time"><span>${clock(s.at)}</span></div>
+      <div class="step-body">
+        <div class="step-head">
+          <button class="step-toggle" data-action="step-toggle" data-id="${s.id}" aria-expanded="${open}">
+            <span class="step-title">${s.title}</span>
+            <span class="step-dur"><em>${s.phase}</em>${s.dur ? ' · ' + s.dur : ''}</span>
+          </button>
+          <button class="check" data-action="toggle-done" data-id="${s.id}" aria-label="${s.title}: erledigt" aria-pressed="${done}"><i>${ICONS.check}</i></button>
+        </div>
+        <div class="step-more" ${open ? '' : 'hidden'}>
+          ${s.body}
+          ${secs ? `<button class="timer-btn" data-action="timer" data-id="${s.id}" data-sec="${secs}" data-label="${esc(s.title)}">${ICONS.play}<span>Timer ${secondsText(secs)}</span></button>` : ''}
+        </div>
+      </div>
+    </div>`;
+}
+
+function renderPlan() {
+  ensureBakeAt();
   const r = compute();
   const style = currentStyle();
   const steps = buildSteps(r);
   const bake = bakeAtDate();
   const first = steps[0].at;
   const now = new Date();
-  const late = first < now;
-  const earliest = new Date(now.getTime() + planLeadHours() * 3600000);
+  const started = planStarted();
+  const late = first < now && !started;
+  const focus = planFocus(steps).step;
 
-  // nächste Termine für Schnellauswahl
+  // Beim ersten Öffnen eines Plans nur den aktuellen Schritt aufklappen.
+  const planId = planKey() + state.styleId;
+  if (planOpenFor !== planId) { planOpenFor = planId; planOpen.clear(); if (focus) planOpen.add(focus.id); }
+  const allOpen = steps.every((s) => planOpen.has(s.id));
+
+  // nächste Termine für die Schnellauswahl; "so früh wie möglich" auf die nächste Viertelstunde gerundet
+  const earliest = new Date(now.getTime() + planLeadHours() * 3600000);
+  const soon = new Date(Math.ceil((earliest.getTime() + 5 * 60000) / 900000) * 900000);
   const quick = [];
-  for (let i = 0; i < 6 && quick.length < 4; i++) {
+  for (let i = 0; i < 8 && quick.length < 3; i++) {
     const d = new Date(); d.setDate(d.getDate() + i); d.setHours(19, 0, 0, 0);
     if (d > earliest) quick.push(d);
   }
+  const chip = (d, label) => `<button class="chip ${Math.abs(d - bake) < 60000 ? 'on' : ''}" data-when="${d.toISOString()}">${label}</button>`;
 
-  const nowIdx = steps.findIndex((s, i) => s.at <= now && (!steps[i + 1] || steps[i + 1].at > now));
+  let day = '';
+  const timeline = steps.map((s, i) => {
+    const lab = dayLabel(s.at, now);
+    const nextLab = steps[i + 1] ? dayLabel(steps[i + 1].at, now) : '';
+    let head = '';
+    if (lab !== day) {
+      day = lab;
+      const full = `${WD_LONG[s.at.getDay()]}, ${s.at.getDate()}.${s.at.getMonth() + 1}.`;
+      head = `<div class="day-head">${/^(Heute|Morgen|Gestern)$/.test(lab) ? `${lab} <small>${full}</small>` : full}</div>`;
+    }
+    return head + stepHtml(s, focus && focus.id, nextLab !== lab);
+  }).join('');
 
   $('#view-plan').innerHTML = `
     <section class="hero">
@@ -1173,64 +1374,55 @@ function renderPlan() {
       <p>${state.count} × ${style.name} · ${hoursLong(state.totalHours)} Gare${r.pref ? ' + ' + (r.pref.type === 'poolish' ? 'Poolish' : 'Biga') : ''}${state.yeast === 'sauerteig' ? ' · Sauerteig' : ''}</p>
     </section>
 
+    ${late ? '' : nextCardHtml(steps)}
+
     <div class="card when-card">
       <label class="field-label" for="bakeAt">Wann soll die erste Pizza in den Ofen?</label>
       <input class="when-input" type="datetime-local" id="bakeAt" value="${toLocalInput(bake)}">
-      <div class="quick-when">${quick.map((d) => `<button data-when="${d.toISOString()}">${dayLabel(d)} · 19:00</button>`).join('')}</div>
+      <div class="quick-when">${chip(soon, 'So früh wie möglich')}${quick.map((d) => chip(d, `${dayLabel(d)} 19:00`)).join('')}</div>
       <div class="start-banner ${late ? 'late' : ''}">
         <div class="info-icon ${late ? 'ic-warn' : 'ic-fire'}">${late ? ICONS.warn : ICONS.clock}</div>
         <div>
-          <div class="lbl">${late ? 'Zu knapp – du hättest schon anfangen müssen:' : 'Du startest:'}</div>
-          <div class="big">${WD_LONG[first.getDay()]}, ${clock(first)} Uhr</div>
-          <div class="lbl">${late ? `Frühester Backtermin: ${dayLabel(earliest)} ${clock(earliest)} – oder kürzere Gare wählen.` : relTime(first)}</div>
+          <div class="lbl">${late ? 'Zu knapp, Start wäre gewesen:' : started ? 'Los ging es:' : 'Du startest:'}</div>
+          <div class="big">${dayLabel(first)}, ${clock(first)} Uhr</div>
+          <div class="lbl">${late ? 'Wähle „So früh wie möglich“ oder eine kürzere Gare.' : first > now ? relTime(first) : 'Der Plan läuft.'}</div>
         </div>
       </div>
     </div>
 
-    <div class="card" style="margin-top:12px">
-      <h3 style="margin:0 0 2px;font-size:16px">Wo ruht der Teig?</h3>
-      <p style="margin:0;color:var(--text-2);font-size:13.5px">Alle Ruhephasen der Reihe nach – im Haus oder im Kühlschrank.</p>
-      <div class="rest-list">${restListHtml(r)}</div>
-    </div>
+    <section class="section">
+      <div class="section-head"><h2 class="section-title">Schritt für Schritt</h2><button class="link-btn section-hint" data-action="steps-all">${allOpen ? 'Alle zuklappen' : 'Alle aufklappen'}</button></div>
+      <div class="timeline">${timeline}</div>
+    </section>
 
-    <div class="plan-tools">
+    <div class="plan-tools stack">
       <button class="btn" data-action="ics">${ICONS.cal}In Kalender</button>
-      <button class="btn" data-action="reset-done">${ICONS.reset}Zurücksetzen</button>
+      <button class="btn" data-action="reset-done">${ICONS.reset}Haken löschen</button>
     </div>
-
-    <div class="card" style="margin-top:12px">
-      <div class="cook-toggle">
-        <div><div class="field-label">Koch-Modus<small>Bildschirm bleibt an. Timer brauchen die offene App – also nicht wegwischen.</small></div></div>
+    <div class="card stack">
+      <div class="row">
+        <div class="field-label">Koch-Modus<small>Der Bildschirm bleibt an. Timer klingeln nur, solange die App offen ist.</small></div>
         <button class="switch ${cookMode ? 'on' : ''}" data-action="cookmode" role="switch" aria-checked="${cookMode}" aria-label="Koch-Modus"></button>
       </div>
     </div>
 
-    <div class="section">
-      <div class="section-head"><h2 class="section-title">Schritt für Schritt</h2></div>
-      <div class="timeline">
-        ${steps.map((s, i) => {
-          const done = !!state.done[planKey() + s.id];
-          return `
-          <div class="step ${done ? 'done' : ''} ${i === nowIdx && !done ? 'now' : ''}" data-step="${s.id}">
-            <div class="step-time"><div class="d">${dayLabel(s.at)}</div><div class="t">${clock(s.at)}</div></div>
-            <div class="step-body">
-              <div class="step-head">
-                <div style="flex:1"><div class="step-phase">${s.phase}</div><h4>${s.title}</h4></div>
-                <button class="check" data-action="toggle-done" data-id="${s.id}" aria-label="Schritt erledigt" aria-pressed="${done}">${ICONS.check}</button>
-              </div>
-              ${s.body}
-              ${s.dur ? `<div class="step-dur">${ICONS.clock}${s.dur}</div>` : ''}
-              ${s.timer ? `<div><button class="timer-btn" data-action="timer" data-id="${s.id}" data-sec="${s.timerSec || s.timer * 60}">${ICONS.play}<span>Timer ${secondsText(s.timerSec || s.timer * 60)}</span></button></div>` : ''}
-            </div>
-          </div>`;
-        }).join('')}
-      </div>
-    </div>
+    <section class="section">
+      <div class="section-head"><h2 class="section-title">Wo ruht der Teig?</h2></div>
+      <div class="rest-list" style="margin-top:0">${restListHtml(r)}</div>
+    </section>
 
     ${shoppingHtml(r)}
   `;
+  keepUnits($('#view-plan'));
   updateTimerButtons();
 }
+
+// "in 3 Stunden" und "Jetzt dran" aktuell halten, ohne den ganzen Plan neu zu zeichnen.
+setInterval(() => {
+  const card = $('#next-card');
+  if (currentView !== 'plan' || !card || document.visibilityState !== 'visible' || card.contains(document.activeElement)) return;
+  card.outerHTML = nextCardHtml(buildSteps(compute()));
+}, 30000);
 
 function relTime(d) {
   const diff = d - new Date();
@@ -1273,8 +1465,8 @@ function lahmacunMassHtml() {
   return `
     <div class="section">
       <div class="section-head"><h2 class="section-title">Hackfleischmasse</h2><span class="section-hint">für ${state.count} Lahmacun</span></div>
-      <div class="card shopping"><ul>${m.items.map(([a, b]) => `<li><span>${a}</span><span class="amt">${b}</span></li>`).join('')}</ul>
-        <p class="step-text" style="margin-top:10px">Pro Fladen kommen etwa <b>2 Esslöffel</b> Masse drauf (ca. ${m.perFlat} g). Die Zubereitung steht im Backplan.</p>
+      <div class="card shopping"><ul>${m.items.map(([a, b]) => `<li><div class="shop-row"><span class="n">${a}</span><span class="amt">${b}</span></div></li>`).join('')}</ul>
+        <p class="step-text">Pro Fladen kommen etwa <b>2 Esslöffel</b> Masse drauf (ca. ${m.perFlat} g). Die Zubereitung steht im Backplan.</p>
         <p class="step-text"><b>Geschmack:</b> Das sind die Mengen aus dem Rezept von Teichners Pizza Palace. Andere Rezepte nehmen weniger Salz (rund die Hälfte, 5–7 g auf 400 g Fleisch) und weniger Chiliflocken (2–3 g). Oregano kommt dort selten vor, Kreuzkümmel dafür öfter. Lamm ist die klassische Fleischwahl, Rind funktioniert genauso. Beim ersten Mal lieber etwas vorsichtiger würzen und eine kleine Probe braten.</p>
       </div>
     </div>`;
@@ -1290,45 +1482,45 @@ function lahmacunMassSteps() {
   </ul>`;
 }
 
-function shoppingHtml(r) {
+function shoppingItems(r) {
   const style = currentStyle();
+  const yeast = [YEASTS[state.yeast].name, (state.yeast === 'sauerteig' ? grams(r.starter) : grams(r.yeast)) + ' g'];
   if (style.topping === 'lahmacun') {
-    const m = lahmacunMass();
-    const items = [
-      ['Mehl (Tipo 00 oder Type 405)', grams(r.flour) + ' g'],
-      [YEASTS[state.yeast].name, state.yeast === 'sauerteig' ? grams(r.starter) + ' g' : grams(r.yeast) + ' g'],
+    return [
+      ['Mehl (Tipo 00 oder Type 405)', grams(r.flour) + ' g'], yeast,
       ['Olivenöl für den Teig', grams(r.oil) + ' g'],
-      ...m.items,
+      ...lahmacunMass().items,
       ['Mehl zum Ausrollen', 'etwas']
     ];
-    return `
-    <div class="section">
-      <div class="section-head"><h2 class="section-title">Einkaufsliste</h2><span class="section-hint">für Lahmacun</span></div>
-      <div class="card shopping"><ul>${items.map(([a, b]) => `<li><span>${a}</span><span class="amt">${b}</span></li>`).join('')}</ul>
-        <button class="btn block ghost" style="margin-top:12px" data-action="share-shopping">${ICONS.share}Liste teilen</button>
-      </div>
-    </div>`;
   }
   const area = pizzaArea(style.shape === 'rect' ? 'rect' : 'round', sizeObj()) * state.count;
   const sauce = area * (style.shape === 'round' ? 0.11 : 0.14);
   const cheese = area * (style.id === 'detroit' ? 0.24 : style.shape === 'round' ? 0.12 : 0.16);
-  const flourBuy = r.flour;
+  const up10 = (g) => fmt(Math.ceil(g / 10) * 10) + ' g';
   const items = [
-    ['Mehl', grams(flourBuy) + ' g'],
-    [YEASTS[state.yeast].name, state.yeast === 'sauerteig' ? grams(r.starter) + ' g' : grams(r.yeast) + ' g'],
-    ['Tomaten (passiert / San Marzano)', fmt(Math.ceil(sauce / 10) * 10) + ' g'],
-    [style.id === 'detroit' ? 'Käse (Mozzarella + Cheddar, gewürfelt)' : 'Mozzarella / Fior di Latte', fmt(Math.ceil(cheese / 10) * 10) + ' g'],
+    ['Mehl', grams(r.flour) + ' g'], yeast,
+    ['Feines Meersalz', grams(r.salt) + ' g'],
+    ['Tomaten (passiert oder San Marzano)', up10(sauce)],
+    [style.id === 'detroit' ? 'Käse (Mozzarella und Cheddar, gewürfelt)' : 'Mozzarella / Fior di Latte', up10(cheese)],
     ['Basilikum', '1 Bund'],
-    ['Olivenöl extra vergine', 'zum Beträufeln' + (style.shape !== 'round' ? ' + Blech' : '')]
+    ['Olivenöl', r.oil > 0 ? grams(r.oil) + ' g + etwas' : 'etwas']
   ];
-  if (style.shape === 'round') items.push(['Hartweizengrieß', 'für den Schieber']);
+  if (r.sugar > 0) items.push(['Zucker oder Honig', grams(r.sugar) + ' g']);
+  if (style.shape === 'round') items.push(['Hartweizengrieß (Semola)', 'etwas']);
+  return items;
+}
+
+function shoppingHtml(r) {
   return `
-    <div class="section">
-      <div class="section-head"><h2 class="section-title">Einkaufsliste</h2><span class="section-hint">für ${style.name}</span></div>
-      <div class="card shopping"><ul>${items.map(([a, b]) => `<li><span>${a}</span><span class="amt">${b}</span></li>`).join('')}</ul>
-        <button class="btn block ghost" style="margin-top:12px" data-action="share-shopping">${ICONS.share}Liste teilen</button>
+    <section class="section">
+      <div class="section-head"><h2 class="section-title">Einkaufsliste</h2><span class="section-hint">für ${state.count} × ${currentStyle().name}</span></div>
+      <div class="card shopping"><ul>${shoppingItems(r).map(([a, b]) => {
+        const got = !!state.done['shop|' + a];
+        return `<li><button type="button" class="shop-row ${got ? 'got' : ''}" data-shop="${esc(a)}" aria-pressed="${got}"><span class="box">${ICONS.check}</span><span class="n">${a}</span><span class="amt">${b}</span></button></li>`;
+      }).join('')}</ul>
+        <button class="btn block ghost stack" data-action="share-shopping">${ICONS.share}Liste teilen</button>
       </div>
-    </div>`;
+    </section>`;
 }
 
 // ============================================================
@@ -1352,50 +1544,67 @@ function beep() {
   if (navigator.vibrate) navigator.vibrate([200, 100, 200, 100, 200]);
 }
 
-function toggleTimer(id, sec) {
-  if (timers[id] && !timers[id].finished) { delete timers[id]; updateTimerButtons(); return; }
-  if (timers[id] && timers[id].finished) { delete timers[id]; updateTimerButtons(); return; }
-  try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume(); } catch (e) { /* */ }
-  timers[id] = { end: Date.now() + sec * 1000, total: sec };
+function saveTimers() { save(TIMERS_KEY, timers); }
+// Laufende Timer überstehen ein Neuladen. Längst abgelaufene werden verworfen.
+(function restoreTimers() {
+  const raw = load(TIMERS_KEY, {});
+  if (!raw || typeof raw !== 'object') return;
+  Object.entries(raw).forEach(([id, t]) => {
+    if (t && Number.isFinite(t.end) && Number.isFinite(t.total) && t.end > Date.now() - 1800000) timers[id] = { end: t.end, total: t.total, label: String(t.label || 'Timer'), finished: !!t.finished };
+  });
+})();
+
+async function toggleTimer(id, sec, label) {
+  const t = timers[id];
+  if (t && t.finished) { delete timers[id]; saveTimers(); updateTimerButtons(); return; }
+  if (t) {
+    if (!await confirmSheet('Timer stoppen?', `„${esc(t.label)}“ läuft noch ${timerText(t)} Minuten.`, 'Stoppen')) return;
+    delete timers[id]; saveTimers(); updateTimerButtons(); return;
+  }
+  try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume(); } catch (e) { /* kein Audio */ }
+  timers[id] = { end: Date.now() + sec * 1000, total: sec, label };
+  saveTimers();
   updateTimerButtons();
-  toast('Timer läuft – App bitte offen lassen');
+  toast('Timer läuft. Lass die App offen, damit er klingelt.');
+}
+
+function timerText(t) {
+  const left = Math.max(0, Math.ceil((t.end - Date.now()) / 1000));
+  return `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
 }
 
 function updateTimerButtons() {
   $$('.timer-btn').forEach((btn) => {
     const t = timers[btn.dataset.id];
-    const span = $('span', btn);
-    const sec = Number(btn.dataset.sec);
-    if (!t) {
-      btn.className = 'timer-btn';
-      btn.innerHTML = ICONS.play + `<span>Timer ${secondsText(sec)}</span>`;
-      return;
-    }
-    const left = Math.max(0, Math.round((t.end - Date.now()) / 1000));
-    if (left === 0) {
-      btn.className = 'timer-btn finished';
-      btn.innerHTML = ICONS.check + '<span>Fertig!</span>';
-    } else {
-      btn.className = 'timer-btn running';
-      btn.innerHTML = ICONS.stop + `<span>${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}</span>`;
-    }
-    void span;
+    let cls = 'timer-btn', html;
+    if (!t) html = ICONS.play + `<span>Timer ${secondsText(Number(btn.dataset.sec))}</span>`;
+    else if (t.finished || t.end <= Date.now()) { cls += ' finished'; html = ICONS.check + '<span>Fertig, ausschalten</span>'; }
+    else { cls += ' running'; html = ICONS.stop + `<span>${timerText(t)}</span>`; }
+    btn.className = cls; btn.innerHTML = html;
   });
+  // Anzeige oben in jeder Ansicht: ein fertiger Timer zuerst, sonst der, der als Nächstes klingelt
+  const all = Object.values(timers);
+  const pill = $('#timer-pill');
+  pill.hidden = !all.length;
+  if (all.length) {
+    const t = all.find((x) => x.finished) || all.reduce((a, b) => (b.end < a.end ? b : a));
+    pill.classList.toggle('finished', !!t.finished);
+    pill.innerHTML = (t.finished ? ICONS.check : ICONS.clock) + `<span>${t.finished ? 'Fertig' : timerText(t)}</span>`;
+  }
 }
 
 // Läuft der Browser im Hintergrund, pausiert iOS die App. Die Endzeit steht fest,
-// deshalb wird beim Zurückkehren sofort geprüft und nachgeholt.
+// deshalb wird beim Zurückkehren sofort geprüft und nachgeholt. Es klingelt bis zu fünfmal.
 function checkTimers() {
+  const now = Date.now();
   let any = false;
-  Object.entries(timers).forEach(([id, t]) => {
+  Object.values(timers).forEach((t) => {
     any = true;
-    if (!t.finished && Date.now() >= t.end) {
-      t.finished = true;
-      beep();
-      toast('⏰ Timer abgelaufen!');
-    }
+    if (now < t.end) return;
+    if (!t.finished) { t.finished = true; t.rings = 0; saveTimers(); toast(`Timer fertig: ${t.label}`); }
+    if ((t.rings || 0) < 5 && now - t.end < 600000 && now - (t.lastRing || 0) > 4000) { t.rings = (t.rings || 0) + 1; t.lastRing = now; beep(); }
   });
-  if (any && currentView === 'plan') updateTimerButtons();
+  if (any) updateTimerButtons();
 }
 setInterval(checkTimers, 1000);
 document.addEventListener('visibilitychange', () => {
@@ -1516,6 +1725,21 @@ function recipeText() {
   return L.join('\n');
 }
 
+// Kompakter Link, der genau diese Einstellungen enthält.
+function recipeLink() {
+  const s = {};
+  Object.keys(styleDefaults(currentStyle())).forEach((k) => { if (!['done', 'bakeAt', 'bakeAtAuto', 'planLead'].includes(k)) s[k] = state[k]; });
+  return appBaseUrl() + '#rezept=' + b64enc({ v: 1, s });
+}
+async function openSharedRecipe(raw) {
+  const s = cleanState(raw && raw.s);
+  if (!s) { toast('Der Rezept-Link ist ungültig'); return; }
+  const st = styleById(s.styleId);
+  if (await confirmSheet('Rezept übernehmen?', `<b>${s.count} × ${st.name}</b>, ${fmt(s.hydration)} % Wasser, ${hoursText(s.totalHours)} Gare, ${fmt(s.ovenTemp)} °C. Deine aktuellen Einstellungen werden ersetzt.`, 'Übernehmen')) {
+    replaceState(s); showView('rechner'); toast('Rezept übernommen');
+  }
+}
+
 async function shareText(text, title) {
   if (navigator.share) {
     try { await navigator.share({ title, text }); return; } catch (e) { if (e.name === 'AbortError') return; }
@@ -1536,16 +1760,16 @@ function renderWissen() {
         <h3>Was bedeutet der W-Wert?</h3>
         <p>Der <b>W-Wert</b> beschreibt die Backkraft eines Mehls – wie viel Wasser es binden und wie lange der Kleber eine Gare durchhält. Je länger der Teig gehen soll und je mehr Wasser drin ist, desto stärker muss das Mehl sein.</p>
         <p>Deutsche Mehltypen (405, 550, 1050) sagen nur, wie viel Mineralstoffe drin sind – <b>nicht</b> wie stark das Mehl ist. Darum lieber auf den Eiweißgehalt (Protein) auf der Packung achten: ab ca. 12 % wird es pizzatauglich für lange Gare.</p>
-        <table class="mini">
+        <table class="mini num">
           <tr><th>Gare</th><th>Empfohlen</th></tr>
           <tr><td>bis 10 h</td><td>W 180–240</td></tr>
           <tr><td>10–24 h</td><td>W 240–290</td></tr>
           <tr><td>24–48 h</td><td>W 280–320</td></tr>
           <tr><td>über 48 h</td><td>W 310–360</td></tr>
         </table>
-        <p style="margin-top:10px">Ab 70 % Hydration kommen nochmal ca. 20–40 W dazu.</p>
+        <p>Ab 70 % Hydration kommen nochmal ca. 20–40 W dazu.</p>
       </div>
-      <div class="section-head" style="margin-top:22px"><h2 class="section-title">Mehlsorten</h2></div>
+      <div class="section-head section"><h2 class="section-title">Mehlsorten</h2></div>
       ${FLOURS.map((f) => `
         <div class="card flour-item">
           <h3>${f.name}</h3>
@@ -1557,7 +1781,7 @@ function renderWissen() {
       const room = t - f;
       const eff = effectiveHours(room, f, 21, 4);
       const fresh = freshYeastPct(eff) * (f > 0 ? 0.8 : 1);
-      return `<tr><td>${t} h${f ? ` <span style="color:var(--text-3)">(${f} h kalt)</span>` : ''}</td><td>${fmt(fresh, 2)} %</td><td>${fmt(fresh / 3, 3)} %</td></tr>`;
+      return `<tr><td>${t} h${f ? ` <span class="muted">(${f} h kalt)</span>` : ''}</td><td>${fmt(fresh, 2)} %</td><td>${fmt(fresh / 3, 3)} %</td></tr>`;
     }).join('');
     body = `
       <div class="card kb-text">
@@ -1566,15 +1790,15 @@ function renderWissen() {
         <div class="conv-grid">
           <div><label for="cv-fresh">Frischhefe</label><input id="cv-fresh" inputmode="decimal" data-conv="fresh" value="1"></div>
           <div><label for="cv-instant">Trockenhefe</label><input id="cv-instant" inputmode="decimal" data-conv="instant" value="0,33"></div>
-          <div><label for="cv-active">Aktive Tr.-Hefe</label><input id="cv-active" inputmode="decimal" data-conv="active" value="0,4"></div>
+          <div><label for="cv-active">Aktiv trocken</label><input id="cv-active" inputmode="decimal" data-conv="active" value="0,4"></div>
         </div>
-        <p style="margin-top:12px">1 Würfel Frischhefe (42 g) ≈ 2 Päckchen Trockenhefe (je 7 g). In Deutschland ist Trockenhefe fast immer <b>Instant</b>-Hefe – sie kommt direkt ins Mehl oder Wasser.</p>
+        <p>1 Würfel Frischhefe (42 g) ≈ 2 Päckchen Trockenhefe (je 7 g). In Deutschland ist Trockenhefe fast immer <b>Instant</b>-Hefe – sie kommt direkt ins Mehl oder Wasser.</p>
       </div>
       <div class="card kb-text">
         <h3>Wie viel Hefe für welche Zeit?</h3>
         <p>Richtwerte bei 21 °C Raumtemperatur, in % vom Mehl. Der Rechner passt das automatisch an deine Temperatur an.</p>
-        <table class="mini"><tr><th>Gare</th><th>Frisch</th><th>Trocken</th></tr>${rows}</table>
-        <p style="margin-top:10px">Faustregel: Pro 7–8 °C wärmer arbeitet die Hefe etwa doppelt so schnell. Im Kühlschrank (4 °C) nur noch mit ca. einem Fünftel.</p>
+        <table class="mini num"><tr><th>Gare</th><th>Frisch</th><th>Trocken</th></tr>${rows}</table>
+        <p>Faustregel: Pro 7–8 °C wärmer arbeitet die Hefe etwa doppelt so schnell. Im Kühlschrank (4 °C) nur noch mit ca. einem Fünftel.</p>
       </div>
       <div class="card kb-text">
         <h3>Sauerteig (Lievito Madre)</h3>
@@ -1587,13 +1811,13 @@ function renderWissen() {
         <p>Fünf erprobte Neapolitaner-Rezepte aus Video-Anleitungen, jeweils mit 1 kg Mehl. Die Hefemenge sinkt, je länger und kälter der Teig ruht.</p>
         <table class="mini">
           <tr><th>Weg</th><th>Wo & wie lange</th></tr>
-          <tr><td><b>24 h im Haus</b><br><span style="color:var(--text-3)">63 % Wasser, 0,1 % Frischhefe</span></td><td>18 h Stockgare im Haus, Kugeln formen, 6 h im Haus. Kein Kühlschrank.</td></tr>
-          <tr><td><b>48 h kalt</b><br><span style="color:var(--text-3)">70 % Wasser, 0,25 % Frischhefe</span></td><td>30 min im Haus, Kugeln formen, ca. 46 h Kühlschrank, 2 h im Haus.</td></tr>
-          <tr><td><b>72 h kalt</b><br><span style="color:var(--text-3)">70 % Wasser, 0,15 % Frischhefe</span></td><td>30 min im Haus, 24 h Kühlschrank als ganzer Teig, Kugeln formen, 48 h Kühlschrank, <b>direkt kalt backen</b>.</td></tr>
-          <tr><td><b>44–48 h kalt mit Autolyse</b><br><span style="color:var(--text-3)">ca. 0,3 % Frischhefe</span></td><td>30 min Autolyse im Haus (Mehl + 90 % Wasser), Hefe und Salz einkneten, 15 min ruhen, 24 h ganzer Teig im Kühlschrank, Kugeln formen, 20 h Kühlschrank.</td></tr>
-          <tr><td><b>Biga (100 % vom Mehl)</b><br><span style="color:var(--text-3)">68 % Wasser gesamt, 0,3 % + 0,1 % Hefe</span></td><td>Biga: 1 h im Haus, dann 16–48 h Kühlschrank. Hauptteig: kaltes Wasser schluckweise, Salz nach ca. 9 min, 12–16 min kneten, 15 min ruhen, Kugeln, dann 4–5 h im Haus oder bis 48 h Kühlschrank.</td></tr>
+          <tr><td><b>24 h im Haus</b><br><span class="muted">63 % Wasser, 0,1 % Frischhefe</span></td><td>18 h Stockgare im Haus, Kugeln formen, 6 h im Haus. Kein Kühlschrank.</td></tr>
+          <tr><td><b>48 h kalt</b><br><span class="muted">70 % Wasser, 0,25 % Frischhefe</span></td><td>30 min im Haus, Kugeln formen, ca. 46 h Kühlschrank, 2 h im Haus.</td></tr>
+          <tr><td><b>72 h kalt</b><br><span class="muted">70 % Wasser, 0,15 % Frischhefe</span></td><td>30 min im Haus, 24 h Kühlschrank als ganzer Teig, Kugeln formen, 48 h Kühlschrank, <b>direkt kalt backen</b>.</td></tr>
+          <tr><td><b>44–48 h kalt mit Autolyse</b><br><span class="muted">ca. 0,3 % Frischhefe</span></td><td>30 min Autolyse im Haus (Mehl + 90 % Wasser), Hefe und Salz einkneten, 15 min ruhen, 24 h ganzer Teig im Kühlschrank, Kugeln formen, 20 h Kühlschrank.</td></tr>
+          <tr><td><b>Biga (100 % vom Mehl)</b><br><span class="muted">68 % Wasser gesamt, 0,3 % + 0,1 % Hefe</span></td><td>Biga: 1 h im Haus, dann 16–48 h Kühlschrank. Hauptteig: kaltes Wasser schluckweise, Salz nach ca. 9 min, 12–16 min kneten, 15 min ruhen, Kugeln, dann 4–5 h im Haus oder bis 48 h Kühlschrank.</td></tr>
         </table>
-        <p style="margin-top:10px">Manche Profi-Rezepte backen die Kugeln direkt kalt. Ooni, Gozney, Baking Steel und Modernist Cuisine empfehlen dagegen <b>2–5 Stunden im Haus</b>, weil sich warmer Teig leichter ausziehen lässt. Dass kalte Teiglinge besser backen, ist nirgends belegt. Im Rechner wählst du es unter „Gare“, die Vorgabe sind 2 Stunden.</p>
+        <p>Manche Profi-Rezepte backen die Kugeln direkt kalt. Ooni, Gozney, Baking Steel und Modernist Cuisine empfehlen dagegen <b>2–5 Stunden im Haus</b>, weil sich warmer Teig leichter ausziehen lässt. Dass kalte Teiglinge besser backen, ist nirgends belegt. Im Rechner wählst du es unter „Gare“, die Vorgabe sind 2 Stunden.</p>
         <p>Zu den Hefemengen: Die Video-Rezepte nehmen etwas mehr Hefe (z. B. 0,25 % bei 48 h kalt) als die unabhängige Fachtabelle (0,10–0,15 %). Der Rechner liegt bewusst dazwischen, weil zu viel Hefe bei langer Gare zu Übergare führt.</p>
       </div>
       <div class="card kb-text">
@@ -1654,51 +1878,66 @@ function renderWissen() {
         </ul>
       </div>`;
   } else {
-    body = `<div class="card faq">${TROUBLESHOOTING.map((t) => `<details><summary>${t.q}</summary><p>${t.a}</p></details>`).join('')}</div>`;
+    body = `
+      <input class="text-input" type="search" id="faq-q" placeholder="Problem suchen, z. B. klebt oder Boden" aria-label="In der Hilfe suchen" autocomplete="off">
+      <div class="card faq">${TROUBLESHOOTING.map((t) => `<details><summary>${t.q}</summary><p>${t.a}</p></details>`).join('')}</div>
+      <p class="foot" id="faq-none" hidden>Dazu habe ich nichts gefunden. Probier ein kürzeres Wort.</p>`;
   }
   $('#view-wissen').innerHTML = `
     <section class="hero"><h1>Pizza-<em>Wissen</em></h1><p>Alles, was du für einen besseren Teig wissen musst.</p></section>
-    <div class="kb-tabs">${tabs.map(([id, n]) => `<button class="${id === kbTab ? 'active' : ''}" data-kb="${id}">${n}</button>`).join('')}</div>
+    <div class="kb-tabs" role="group" aria-label="Themen">${tabs.map(([id, n]) => `<button class="${id === kbTab ? 'active' : ''}" aria-pressed="${id === kbTab}" data-kb="${id}">${n}</button>`).join('')}</div>
     ${body}`;
 }
 
 // ============================================================
 // Ansicht: Rezepte
 // ============================================================
+// Fertige Startpunkte: Stil plus Gare, die Mengen rechnet der Rechner für den eigenen Ofen aus.
+const STARTERS = [
+  { name: 'Heute Abend', styleId: 'napoletana', set: { totalHours: 8, fridgeHours: 0 } },
+  { name: '48-Stunden-Klassiker', styleId: 'napoletana', set: {} },
+  { name: 'Ohne Kühlschrank', styleId: 'napoletana', set: { totalHours: 24, fridgeHours: 0 } },
+  { name: 'Extra luftiger Rand', styleId: 'canotto', set: {} },
+  { name: 'Für den Backofen', styleId: 'newyork', set: {} },
+  { name: 'Blech für alle', styleId: 'teglia', set: {} },
+  { name: 'Lahmacun-Abend', styleId: 'lahmacun', set: {} }
+];
+function startersHtml() {
+  return `
+    <section class="section">
+      <div class="section-head"><h2 class="section-title">Schnell loslegen</h2></div>
+      <div class="starters">
+        ${STARTERS.map((x, i) => {
+          const st = styleById(x.styleId);
+          const h = x.set.totalHours ?? st.total, f = x.set.fridgeHours ?? st.fridge;
+          return `<button class="starter" data-starter="${i}"><span class="art">${styleArt(st.id)}</span><b>${x.name}</b><span class="s">${st.name}<br>${hoursText(h)} ${f > 0 ? 'mit Kühlschrank' : 'im Haus'}</span></button>`;
+        }).join('')}
+      </div>
+    </section>`;
+}
+
 function renderRezepte() {
   const recipes = load(RECIPES_KEY, []);
-  const el = $('#view-rezepte');
-  if (!recipes.length) {
-    el.innerHTML = `
-      <section class="hero"><h1>Meine <em>Rezepte</em></h1><p>Deine Lieblingseinstellungen auf einen Tipp.</p></section>
-      <div class="card empty">
-        ${styleArt('napoletana')}
-        <h3>Noch nichts gespeichert</h3>
-        <p>Stell im Rechner deinen Teig ein und tippe oben rechts auf das Lesezeichen.</p>
-        <button class="btn primary" style="margin-top:14px" data-action="save">Aktuellen Teig speichern</button>
-      </div>
-      ${orderEntryCard()}
-      ${backupHtml()}`;
-    return;
-  }
-  el.innerHTML = `
-    <section class="hero"><h1>Meine <em>Rezepte</em></h1><p>${recipes.length} gespeichert · tippen zum Laden</p></section>
-    ${recipes.map((rc) => {
+  $('#view-rezepte').innerHTML = `
+    <section class="hero"><h1>Meine <em>Rezepte</em></h1><p>${recipes.length ? `${recipes.length} gespeichert. Tippen lädt das Rezept in den Rechner.` : 'Deine Lieblingseinstellungen auf einen Tipp.'}</p></section>
+    ${recipes.length ? recipes.map((rc) => {
       const st = styleById(rc.state.styleId);
       return `
       <div class="card recipe">
-        <div class="art">${styleArt(st.id)}</div>
-        <button class="recipe-main" data-load="${rc.id}" style="text-align:left">
-          <h3>${esc(rc.name)}</h3>
-          <p>${rc.state.count} × ${st.name} · ${rc.state.hydration} % · ${hoursText(rc.state.totalHours)} · ${YEASTS[rc.state.yeast].name}</p>
+        <button class="recipe-main" data-load="${rc.id}">
+          <span class="art">${styleArt(st.id)}</span>
+          <span class="tx"><h3>${esc(rc.name)}</h3><p>${fmt(rc.state.count)} × ${st.name} · ${fmt(rc.state.hydration)} % · ${hoursText(Number(rc.state.totalHours))}<br>${(YEASTS[rc.state.yeast] || YEASTS.frisch).name}</p></span>
         </button>
-        <div class="recipe-actions">
-          <button data-del="${rc.id}" aria-label="Löschen">${ICONS.trash}</button>
-          <button data-load="${rc.id}" aria-label="Laden">${ICONS.open}</button>
-        </div>
+        <button class="quiet-btn" data-del="${rc.id}" aria-label="${esc(rc.name)} löschen">${ICONS.trash}</button>
       </div>`;
-    }).join('')}
-    <button class="btn block" style="margin-top:14px" data-action="save">Aktuellen Teig speichern</button>
+    }).join('') : `
+      <div class="card empty">
+        <div class="art">${styleArt('napoletana')}</div>
+        <h3>Noch nichts gespeichert</h3>
+        <p>Stell im Rechner deinen Teig ein und tippe oben auf das Lesezeichen.</p>
+      </div>`}
+    <button class="btn block stack ${recipes.length ? '' : 'primary'}" data-action="save">Aktuellen Teig speichern</button>
+    ${startersHtml()}
     ${orderEntryCard()}
     ${backupHtml()}`;
 }
@@ -1713,7 +1952,7 @@ function diaryDateText(iso) {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || '');
   return m ? `${m[3]}.${m[2]}.${m[1]}` : '';
 }
-function starsText(n) { return '★'.repeat(n) + '☆'.repeat(5 - n); }
+function starsHtml(n) { return '★'.repeat(n) + `<i>${'★'.repeat(5 - n)}</i>`; }
 
 function saveDiary(list) {
   try { localStorage.setItem(DIARY_KEY, JSON.stringify(list)); return true; } catch (e) { return false; }
@@ -1721,106 +1960,84 @@ function saveDiary(list) {
 
 function renderTagebuch() {
   const list = load(DIARY_KEY, []);
-  const el = $('#view-tagebuch');
-  const addBtn = `<button class="btn primary block" style="margin-top:14px" data-action="diary-new">${ICONS.plan}Neuer Eintrag</button>`;
-  if (!list.length) {
-    el.innerHTML = `
-      <section class="hero"><h1>Mein <em>Backtagebuch</em></h1><p>Halte fest, wie dein Teig geworden ist.</p></section>
-      <div class="card empty">
-        ${styleArt('napoletana')}
-        <h3>Noch kein Eintrag</h3>
-        <p>Nach dem Backen: Foto, Sterne und kurze Notizen. So wird die nächste Pizza besser. Die Einstellungen aus dem Rechner werden gleich mitgespeichert.</p>
-        ${addBtn}
-      </div>
-      ${backupHtml()}`;
-    return;
-  }
-  const avg = list.filter((e) => e.rating).reduce((a, e, _, arr) => a + e.rating / arr.length, 0);
-  el.innerHTML = `
-    <section class="hero"><h1>Mein <em>Backtagebuch</em></h1><p>${list.length} ${list.length === 1 ? 'Eintrag' : 'Einträge'}${avg ? ` · Ø ${fmt(avg, 1)} von 5 Sternen` : ''}</p></section>
-    ${list.map((e) => {
+  const rated = list.filter((e) => e.rating);
+  const avg = rated.reduce((a, e) => a + e.rating, 0) / (rated.length || 1);
+  $('#view-tagebuch').innerHTML = `
+    <section class="hero"><h1>Mein <em>Backtagebuch</em></h1><p>${list.length ? `${list.length} ${list.length === 1 ? 'Eintrag' : 'Einträge'}${rated.length ? `, im Schnitt ${fmt(avg, 1)} von 5 Sternen` : ''}` : 'Halte fest, wie dein Teig geworden ist.'}</p></section>
+    ${list.length ? `<button class="btn primary block" data-action="diary-new" style="margin-bottom:14px">${ICONS.plus}Neuer Eintrag</button>` : ''}
+    ${list.length ? list.map((e) => {
       const st = styleById(e.styleId);
       const s = e.state || {};
-      const sum = s.count ? `${s.count} × ${st.name} · ${s.hydration} % Wasser · ${hoursText(s.totalHours)} Gare · ${s.ovenTemp} °C` : st.name;
+      const sum = s.count ? `${s.count} × ${st.name} · ${s.hydration} % Wasser · ${hoursText(Number(s.totalHours))} Gare · ${s.ovenTemp} °C` : '';
       return `
       <article class="card diary-entry">
-        ${e.photo ? `<img class="diary-photo" src="${e.photo}" alt="Foto vom Backergebnis">` : ''}
+        ${e.photo ? `<img class="diary-photo" src="${esc(e.photo)}" alt="Foto vom Backergebnis" loading="lazy">` : ''}
         <div class="diary-head">
           <div class="art">${styleArt(st.id)}</div>
           <div style="flex:1;min-width:0">
-            <h3>${esc(st.name)} · ${diaryDateText(e.date)}</h3>
-            <div class="diary-stars" aria-label="${e.rating} von 5 Sternen">${starsText(e.rating || 0)}</div>
+            <h3>${esc(st.name)}</h3>
+            <div class="diary-date">${diaryDateText(e.date)}</div>
+            ${e.rating ? `<div class="diary-stars" role="img" aria-label="${e.rating} von 5 Sternen">${starsHtml(e.rating)}</div>` : ''}
           </div>
+          <button class="quiet-btn" data-ddel="${esc(e.id)}" aria-label="Eintrag löschen">${ICONS.trash}</button>
         </div>
-        <p class="diary-sum">${esc(sum)}</p>
+        ${sum ? `<p class="diary-sum">${esc(sum)}</p>` : ''}
         ${e.notes ? `<p class="diary-notes">${esc(e.notes).replace(/\n/g, '<br>')}</p>` : ''}
         ${e.next ? `<p class="diary-next"><b>Nächstes Mal:</b> ${esc(e.next).replace(/\n/g, '<br>')}</p>` : ''}
-        <div class="diary-actions">
-          ${e.state ? `<button class="btn small" data-dload="${e.id}">Nochmal so backen</button>` : ''}
-          <button class="btn small ghost" data-ddel="${e.id}">${ICONS.trash}Löschen</button>
-        </div>
+        ${e.state ? `<button class="btn small stack" data-dload="${esc(e.id)}">Nochmal so backen</button>` : ''}
       </article>`;
-    }).join('')}
-    ${addBtn}
+    }).join('') : `
+      <div class="card empty">
+        <div class="art">${styleArt('canotto')}</div>
+        <h3>Noch kein Eintrag</h3>
+        <p>Foto, Sterne und kurze Notizen nach dem Backen. Die Einstellungen aus dem Rechner werden gleich mitgespeichert.</p>
+        <button class="btn primary" data-action="diary-new">${ICONS.plus}Ersten Eintrag anlegen</button>
+      </div>`}
     ${backupHtml()}`;
 }
 
-function openDiarySheet() {
+async function openDiarySheet() {
   const style = currentStyle();
   const today = new Date();
   const iso = today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0') + '-' + String(today.getDate()).padStart(2, '0');
-  const draft = { rating: 0, photo: '', busy: false, token: 0 };
+  const draft = { rating: 0, photo: '', token: 0 };
   diaryDraft = draft;
-  const sheet = $('#sheet');
-  sheet.innerHTML = `
-    <form class="sheet-inner" method="dialog">
-      <div class="sheet-grab"></div>
-      <h2>Neuer Tagebuch-Eintrag</h2>
-      <p>${state.count} × ${style.name} · ${state.hydration} % Wasser · ${hoursText(state.totalHours)} Gare · ${state.ovenTemp} °C. Diese Einstellungen werden mitgespeichert.</p>
-      <label class="field-label" for="diary-date">Datum</label>
-      <input class="text-input" type="date" id="diary-date" value="${iso}">
-      <div class="field-label" style="margin-top:12px">Wie ist die Pizza geworden?</div>
+  const result = await openSheet(`
+      <h2>Wie ist sie geworden?</h2>
+      <p>${state.count} × ${style.name}, ${fmt(state.hydration)} % Wasser, ${hoursText(state.totalHours)} Gare, ${state.ovenTemp} °C. Das wird mitgespeichert.</p>
       <div class="rate" role="radiogroup" aria-label="Bewertung">
         ${[1, 2, 3, 4, 5].map((n) => `<button type="button" role="radio" aria-checked="false" class="rate-star" data-action="diary-rate" data-n="${n}" aria-label="${n} von 5 Sternen">★</button>`).join('')}
       </div>
-      <label class="field-label" for="diary-notes" style="margin-top:12px">Notizen</label>
+      <label class="field-label" for="diary-notes">Notizen</label>
       <textarea class="text-input" id="diary-notes" rows="3" maxlength="600" placeholder="Teig, Rand, Boden, Geschmack …"></textarea>
-      <label class="field-label" for="diary-next" style="margin-top:12px">Nächstes Mal ändern</label>
+      <label class="field-label" for="diary-next">Nächstes Mal ändern</label>
       <textarea class="text-input" id="diary-next" rows="2" maxlength="300" placeholder="z. B. 1 h länger gehen lassen"></textarea>
-      <div class="field-label" style="margin-top:12px">Foto (optional)</div>
+      <label class="field-label" for="diary-photo">Foto</label>
       <input type="file" id="diary-photo" accept="image/*" class="text-input">
-      <img id="diary-preview" class="diary-photo" alt="" hidden>
-      <div class="sheet-actions">
-        <button class="btn" type="button" data-action="sheet-cancel">Abbrechen</button>
-        <button class="btn primary" value="save" type="submit" id="diary-save">Speichern</button>
-      </div>
-    </form>`;
-  sheet.returnValue = '';
-  sheet.showModal();
-  sheet.addEventListener('close', function onClose() {
-    sheet.removeEventListener('close', onClose);
-    if (sheet.returnValue !== 'save') { if (diaryDraft === draft) diaryDraft = null; return; }
-    const copy = JSON.parse(JSON.stringify(state));
-    copy.done = {}; copy.bakeAt = null;
-    const entry = {
-      id: Date.now().toString(36), created: Date.now(),
-      date: ($('#diary-date') && /^\d{4}-\d{2}-\d{2}$/.test($('#diary-date').value)) ? $('#diary-date').value : iso,
-      styleId: state.styleId, rating: draft.rating,
-      notes: ($('#diary-notes') ? $('#diary-notes').value : '').trim(),
-      next: ($('#diary-next') ? $('#diary-next').value : '').trim(),
-      photo: draft.photo, state: copy
-    };
-    const list = load(DIARY_KEY, []);
-    list.unshift(entry);
-    if (!saveDiary(list)) {
-      // Speicher voll: noch einmal ohne Foto versuchen
-      entry.photo = '';
-      if (saveDiary(list)) toast('Gespeichert, aber ohne Foto (Speicher voll)');
-      else toast('Speicher voll – bitte alte Einträge löschen');
-    } else toast('Eintrag gespeichert ♥');
-    if (diaryDraft === draft) diaryDraft = null;
-    if (currentView === 'tagebuch') renderTagebuch();
-  });
+      <img id="diary-preview" class="diary-photo" alt="Vorschau" hidden>
+      <label class="field-label" for="diary-date">Datum</label>
+      <input class="text-input" type="date" id="diary-date" value="${iso}">
+      ${sheetActions('Speichern', 'save', 'diary-save')}`);
+  if (diaryDraft === draft) diaryDraft = null;
+  if (result !== 'save') return;
+  const val = (id) => ($(id) ? $(id).value.trim() : '');
+  const copy = JSON.parse(JSON.stringify(state));
+  copy.done = {}; copy.bakeAt = null;
+  const entry = {
+    id: Date.now().toString(36), created: Date.now(),
+    date: /^\d{4}-\d{2}-\d{2}$/.test(val('#diary-date')) ? val('#diary-date') : iso,
+    styleId: state.styleId, rating: draft.rating, notes: val('#diary-notes'), next: val('#diary-next'),
+    photo: draft.photo, state: copy
+  };
+  const list = load(DIARY_KEY, []);
+  list.unshift(entry);
+  if (saveDiary(list)) toast('Eintrag gespeichert');
+  else {
+    // Speicher voll: noch einmal ohne Foto versuchen
+    entry.photo = '';
+    toast(saveDiary(list) ? 'Gespeichert, aber ohne Foto (Speicher voll)' : 'Speicher voll. Bitte lösche alte Einträge.');
+  }
+  if (currentView !== 'tagebuch') showView('tagebuch'); else renderTagebuch();
 }
 
 // Foto verkleinern (max. 720 px, JPEG), damit viele Einträge in den Gerätespeicher passen.
@@ -1850,10 +2067,10 @@ document.addEventListener('change', async (e) => {
     const sv = $('#diary-save');
     const mine = ++draft.token; // nur die neueste Auswahl zählt
     if (!f) { draft.photo = ''; if (pv) { pv.hidden = true; pv.removeAttribute('src'); } return; }
-    draft.busy = true; if (sv) { sv.disabled = true; sv.textContent = 'Foto wird verkleinert …'; }
+    if (sv) { sv.disabled = true; sv.textContent = 'Foto wird verkleinert …'; }
     const photo = await shrinkPhoto(f);
     if (mine !== draft.token) return;
-    draft.busy = false; draft.photo = photo;
+    draft.photo = photo;
     if (sv) { sv.disabled = false; sv.textContent = 'Speichern'; }
     if (pv && photo) { pv.src = photo; pv.hidden = false; }
     else { if (pv) { pv.hidden = true; pv.removeAttribute('src'); } toast('Das Foto konnte nicht gelesen werden'); }
@@ -1866,17 +2083,16 @@ document.addEventListener('change', async (e) => {
 // ============================================================
 function backupHtml() {
   return `
-    <div class="section">
+    <section class="section">
       <div class="card">
-        <h3 style="margin:0 0 4px;font-size:16px">Sichern & Wiederherstellen</h3>
-        <p style="margin:0 0 12px;color:var(--text-2);font-size:13.5px">Deine Einträge und Rezepte liegen nur auf diesem Gerät. Sichere sie als Datei, zum Beispiel vor einem Handywechsel.</p>
-        <div class="plan-tools">
+        <h3 class="card-title">Sichern und Einlesen</h3>
+        <p class="card-sub">Rezepte und Tagebuch liegen nur auf diesem Gerät. Sichere sie als Datei, zum Beispiel vor einem Handywechsel.</p>
+        <div class="plan-tools stack">
           <button class="btn" data-action="backup-export">${ICONS.share}Sichern</button>
           <button class="btn" data-action="backup-import">${ICONS.open}Einlesen</button>
         </div>
-        <input type="file" id="backup-file" accept="application/json,.json" hidden>
       </div>
-    </div>`;
+    </section>`;
 }
 
 async function exportBackup() {
@@ -1906,13 +2122,22 @@ function cleanState(raw) {
     const b = base[k], v = raw[k];
     if (k === 'done') out[k] = {};
     else if (k === 'bakeAt') out[k] = null;
+    else if (k === 'bakeAtAuto') out[k] = false;
+    else if (k === 'planLead') out[k] = 0;
     else if (k === 'styleId') out[k] = raw.styleId;
     else if (enums[k]) out[k] = enums[k].includes(v) ? v : b;
     else if (typeof b === 'number') out[k] = Number.isFinite(Number(v)) && v !== null && v !== '' && Math.abs(Number(v)) < 10000 ? Number(v) : b;
     else if (typeof b === 'boolean') out[k] = typeof v === 'boolean' ? v : b;
     else out[k] = b;
   }
-  out.count = Math.min(40, Math.max(1, Math.round(out.count)));
+  // Zahlen auf die Grenzen der Regler bringen.
+  const lim = (k, lo, hi) => { out[k] = Math.min(hi, Math.max(lo, out[k])); };
+  lim('count', 1, 40); out.count = Math.round(out.count);
+  lim('hydration', 40, 90); lim('salt', 0, 4); lim('oil', 0, 8); lim('sugar', 0, 5); lim('waste', 0, 6);
+  lim('totalHours', 1.5, 96); lim('fridgeHours', 0, Math.max(0, out.totalHours - 1)); lim('ovenTemp', 200, 500);
+  lim('roomTemp', 15, 32); lim('fridgeTemp', 2, 10); lim('diameter', 15, 60); lim('panL', 15, 60); lim('panW', 15, 60);
+  lim('ballWeight', 60, 2200); lim('prefShare', 10, 100); lim('prefHours', 6, 48); lim('prefTemp', 4, 26);
+  if (![0, 2, 3, 5].includes(out.temperHours)) out.temperHours = 2;
   return out;
 }
 
@@ -2014,13 +2239,13 @@ function appBaseUrl() { return location.origin + location.pathname; }
 
 function orderEntryCard() {
   return `
-    <div class="section">
+    <section class="section">
       <div class="card">
-        <h3 style="margin:0 0 4px;font-size:16px">Pizza-Bestellung</h3>
-        <p style="margin:0 0 12px;color:var(--text-2);font-size:13.5px">Du bist der Pizzabäcker: Schick deiner Familie eine Speisekarte, sie wählen aus und schicken dir ihre Bestellung zurück.</p>
-        <button class="btn block" data-action="open-orders">${ICONS.open}Bestell-Menü öffnen</button>
+        <h3 class="card-title">Pizza-Bestellung</h3>
+        <p class="card-sub">Du bist der Pizzabäcker: Schick eine Speisekarte herum, und alle schicken dir ihre Bestellung zurück.</p>
+        <button class="btn block stack" data-action="open-orders">Bestell-Menü öffnen</button>
       </div>
-    </div>`;
+    </section>`;
 }
 
 function renderBestellung() {
@@ -2034,24 +2259,25 @@ function renderBestellung() {
   open.forEach((o) => o.items.forEach(([n, c]) => { tot[n] = (tot[n] || 0) + c; }));
   const total = Object.values(tot).reduce((a, b) => a + b, 0);
   el.innerHTML = `
+    <button class="back-btn" data-action="goto-rezepte">${ICONS.back}Rezepte</button>
     <section class="hero"><h1>Pizza-<em>Bestellung</em></h1><p>Speisekarte teilen, Bestellungen sammeln.</p></section>
 
     <div class="card">
-      <h3 style="margin:0 0 8px;font-size:17px">1 · Speisekarte</h3>
-      <label class="field-label" for="ord-title" style="display:block">Titel</label>
+      <h3 class="card-title">Speisekarte</h3>
+      <label class="field-label stack" for="ord-title">Titel</label>
       <input class="text-input" id="ord-title" maxlength="40" value="${esc(d.menu.title)}">
-      <div class="field-label" style="margin-top:12px">Was gibt es? Antippen zum An- und Abwählen</div>
+      <div class="field-label" style="margin-bottom:10px">Was gibt es heute?</div>
       <div class="chips">${d.menu.items.map((x, i) => `<button type="button" class="chip ${x.on ? 'on' : ''}" aria-pressed="${x.on}" data-action="ord-toggle" data-i="${i}">${esc(x.name)}</button>`).join('')}</div>
-      <div style="display:flex;gap:8px;margin-top:10px">
-        <input class="text-input" id="ord-newitem" maxlength="30" placeholder="Eigene Pizza hinzufügen" style="flex:1">
+      <div class="add-row">
+        <input class="text-input" id="ord-newitem" maxlength="30" placeholder="Eigene Pizza" aria-label="Eigene Pizza">
         <button class="btn" data-action="ord-additem">Hinzufügen</button>
       </div>
-      <button class="btn primary block" style="margin-top:12px" data-action="ord-sharemenu" ${on.length ? '' : 'disabled'}>${ICONS.share}Speisekarte teilen</button>
-      <p class="step-text" style="margin-top:8px">Der Link enthält die Speisekarte. Deine Familie öffnet ihn, wählt aus und schickt dir eine Nachricht zurück.</p>
+      <button class="btn primary block stack" data-action="ord-sharemenu" ${on.length ? '' : 'disabled'}>${ICONS.share}Speisekarte teilen</button>
+      <p class="step-text">Der Link enthält die Speisekarte. Deine Familie öffnet ihn, wählt aus und schickt dir eine Nachricht zurück.</p>
     </div>
 
-    <div class="card" style="margin-top:12px">
-      <h3 style="margin:0 0 8px;font-size:17px">2 · Bestellungen</h3>
+    <div class="card">
+      <h3 class="card-title">Bestellungen</h3>
       ${total ? `
         <div class="ord-total">
           <b>${total} ${total === 1 ? 'Pizza' : 'Pizzen'} offen</b>
@@ -2060,25 +2286,25 @@ function renderBestellung() {
         </div>` : '<p class="step-text">Noch keine offenen Bestellungen.</p>'}
       ${d.orders.map((o) => `
         <div class="ord-card ${o.done ? 'done' : ''}">
-          <div style="flex:1;min-width:0">
+          <div class="ord-what">
             <b>${esc(o.name)}</b>
             <div>${esc(orderSummary(o.items))}</div>
             ${o.note ? `<div class="ord-note">„${esc(o.note)}“</div>` : ''}
           </div>
-          <button class="btn small ${o.done ? '' : 'tint'}" data-action="ord-done" data-id="${o.id}">${o.done ? 'Wieder offen' : 'Fertig'}</button>
-          <button class="btn small ghost" data-action="ord-del" data-id="${o.id}" aria-label="Bestellung löschen">${ICONS.trash}</button>
+          <button class="btn small ${o.done ? '' : 'tint'}" data-action="ord-done" data-id="${o.id}">${o.done ? 'Offen' : 'Fertig'}</button>
+          <button class="quiet-btn" data-action="ord-del" data-id="${o.id}" aria-label="Bestellung von ${esc(o.name)} löschen">${ICONS.trash}</button>
         </div>`).join('')}
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+      <div class="btn-row">
         <button class="btn" data-action="ord-manual" ${on.length ? '' : 'disabled'}>Selbst eintragen</button>
         ${d.orders.length ? '<button class="btn ghost" data-action="ord-clear">Alle löschen</button>' : ''}
       </div>
     </div>
 
-    <div class="card" style="margin-top:12px">
-      <h3 style="margin:0 0 4px;font-size:17px">Bestellung einfügen</h3>
-      <p class="step-text" style="margin:0 0 8px">Auf dem iPhone öffnen sich Links in Safari statt in dieser App. Kopiere dann die ganze Nachricht deiner Familie und füge sie hier ein.</p>
-      <textarea class="text-input" id="ord-paste" rows="3" placeholder="Nachricht oder Link hier einfügen"></textarea>
-      <button class="btn block" style="margin-top:8px" data-action="ord-import">Bestellung übernehmen</button>
+    <div class="card">
+      <h3 class="card-title">Bestellung einfügen</h3>
+      <p class="card-sub" style="margin-bottom:12px">Auf dem iPhone öffnen sich Links in Safari statt in dieser App. Kopiere dann die ganze Nachricht deiner Familie und füge sie hier ein.</p>
+      <textarea class="text-input" id="ord-paste" rows="3" placeholder="Nachricht oder Link hier einfügen" aria-label="Nachricht mit der Bestellung"></textarea>
+      <button class="btn block" data-action="ord-import">Bestellung übernehmen</button>
     </div>`;
 }
 
@@ -2092,19 +2318,19 @@ function renderGuestOrder(el) {
         <div class="ord-row">
           <span>${esc(n)}</span>
           <div class="stepper">
-            <button type="button" data-action="ord-dec" data-i="${i}" aria-label="Eine weniger">−</button>
-            <b aria-live="polite">${guestCounts[i] || 0}</b>
-            <button type="button" data-action="ord-inc" data-i="${i}" aria-label="Eine mehr">+</button>
+            <button type="button" data-action="ord-dec" data-i="${i}" aria-label="Eine ${esc(n)} weniger">${ICONS.minus}</button>
+            <span class="num" aria-live="polite">${guestCounts[i] || 0}</span>
+            <button type="button" data-action="ord-inc" data-i="${i}" aria-label="Eine ${esc(n)} mehr">${ICONS.plus}</button>
           </div>
         </div>`).join('')}
-      <label class="field-label" for="ord-name" style="display:block;margin-top:14px">Dein Name</label>
+      <label class="field-label stack" for="ord-name">Dein Name</label>
       <input class="text-input" id="ord-name" maxlength="30" value="${esc(guestName)}" placeholder="z. B. Mama">
-      <label class="field-label" for="ord-note" style="display:block;margin-top:10px">Wunsch (optional)</label>
+      <label class="field-label" for="ord-note">Wunsch</label>
       <input class="text-input" id="ord-note" maxlength="200" value="${esc(guestNote)}" placeholder="z. B. ohne Zwiebeln">
-      <button class="btn primary block" style="margin-top:14px" data-action="ord-send" ${total ? '' : 'disabled'}>${ICONS.share}Bestellung senden${total ? ` (${total})` : ''}</button>
-      <p class="step-text" style="margin-top:8px">Es öffnet sich deine Nachrichten-App. Die Bestellung geht an den Pizzabäcker, sonst nirgendwohin.</p>
+      <button class="btn primary block" data-action="ord-send" ${total ? '' : 'disabled'}>${ICONS.share}Bestellung senden${total ? ` (${total})` : ''}</button>
+      <p class="step-text">Es öffnet sich deine Nachrichten-App. Die Bestellung geht an den Pizzabäcker, sonst nirgendwohin.</p>
     </div>
-    <button class="btn block ghost" style="margin-top:12px" data-action="ord-leave">Zur Pizzateig-App</button>`;
+    <button class="btn block ghost stack" data-action="ord-leave">Zur Pizzateig-App</button>`;
 }
 
 async function importOrderObject(raw) {
@@ -2133,6 +2359,7 @@ async function handleHash() {
   const h = location.hash || '';
   const mm = /^#menu=([A-Za-z0-9_-]{8,4000})$/.exec(h);
   const oo = /^#order=([A-Za-z0-9_-]{8,4000})$/.exec(h);
+  const rr = /^#rezept=([A-Za-z0-9_-]{8,4000})$/.exec(h);
   if (mm) {
     let menu = null;
     try { menu = cleanMenu(b64dec(mm[1])); } catch (e) { /* ungültig */ }
@@ -2146,6 +2373,11 @@ async function handleHash() {
     guestMenu = null;
     if (raw) { await importOrderObject(raw); showView('bestellung'); }
     else toast('Der Bestell-Link ist ungültig');
+  } else if (rr) {
+    let raw = null;
+    try { raw = b64dec(rr[1]); } catch (e) { /* ungültig */ }
+    history.replaceState(null, '', location.pathname + location.search);
+    await openSharedRecipe(raw);
   }
 }
 window.addEventListener('hashchange', handleHash);
@@ -2207,93 +2439,114 @@ async function orderAction(act, t) {
   }
 }
 
-function openManualOrder() {
-  const d = loadOrders();
-  const items = d.menu.items.filter((x) => x.on);
-  const sheet = $('#sheet');
-  sheet.innerHTML = `
-    <form class="sheet-inner" method="dialog">
-      <div class="sheet-grab"></div>
+async function openManualOrder() {
+  const items = loadOrders().menu.items.filter((x) => x.on);
+  const result = await openSheet(`
       <h2>Bestellung eintragen</h2>
-      <label class="field-label" for="mo-name" style="display:block">Name</label>
-      <input class="text-input" id="mo-name" maxlength="30" placeholder="z. B. Opa">
-      ${items.map((x, i) => `<div class="ord-row"><span>${esc(x.name)}</span><input class="text-input" style="width:84px" type="number" inputmode="numeric" min="0" max="20" value="0" data-mo="${i}" aria-label="Anzahl ${esc(x.name)}"></div>`).join('')}
-      <div class="sheet-actions">
-        <button class="btn" type="button" data-action="sheet-cancel">Abbrechen</button>
-        <button class="btn primary" value="save" type="submit">Speichern</button>
-      </div>
-    </form>`;
-  sheet.returnValue = '';
-  sheet.showModal();
-  sheet.addEventListener('close', function onClose() {
-    sheet.removeEventListener('close', onClose);
-    if (sheet.returnValue !== 'save') return;
-    const list = items.map((x, i) => [x.name, Math.min(20, Math.max(0, Math.round(Number(($(`[data-mo="${i}"]`) || {}).value) || 0)))]).filter((p) => p[1] > 0);
-    if (!list.length) { toast('Keine Pizza ausgewählt'); return; }
-    const dd = loadOrders();
-    dd.orders.push({ id: cleanId(''), menu: dd.menu.id, name: cleanTxt(($('#mo-name') || {}).value, 30) || 'Gast', note: '', items: list, done: false, received: Date.now() });
-    saveOrders(dd); renderBestellung(); toast('Eingetragen');
-  });
+      <label class="field-label" for="mo-name">Name</label>
+      <input class="text-input" id="mo-name" maxlength="30" placeholder="z. B. Opa" autocomplete="off">
+      ${items.map((x, i) => `<div class="ord-row"><span>${esc(x.name)}</span><input class="text-input" style="width:84px;margin:0;text-align:center" type="number" inputmode="numeric" min="0" max="20" value="0" data-mo="${i}" aria-label="Anzahl ${esc(x.name)}"></div>`).join('')}
+      ${sheetActions('Speichern', 'save')}`);
+  if (result !== 'save') return;
+  const list = items.map((x, i) => [x.name, Math.min(20, Math.max(0, Math.round(Number(($(`[data-mo="${i}"]`) || {}).value) || 0)))]).filter((q) => q[1] > 0);
+  if (!list.length) { toast('Keine Pizza ausgewählt'); return; }
+  const d = loadOrders();
+  d.orders.push({ id: cleanId(''), menu: d.menu.id, name: cleanTxt(($('#mo-name') || {}).value, 30) || 'Gast', note: '', items: list, done: false, received: Date.now() });
+  toast(saveOrders(d) ? 'Eingetragen' : 'Speicher voll');
+  renderBestellung();
 }
 
-function openSaveSheet() {
-  const style = currentStyle();
+// ============================================================
+// Dialoge (ein gemeinsames Blatt von unten)
+// ============================================================
+let sheetDone = Promise.resolve();
+// Öffnet das Blatt und liefert den Wert des gedrückten Knopfs ('' oder 'cancel' beim Abbrechen).
+// Die Dialoge laufen strikt nacheinander: Der nächste öffnet erst, wenn das Schließen des vorigen ganz durch ist.
+function openSheet(inner) {
   const sheet = $('#sheet');
-  const suggestion = `${style.name} ${hoursText(state.totalHours)} · ${state.hydration} %`;
-  sheet.innerHTML = `
-    <form class="sheet-inner" method="dialog">
-      <div class="sheet-grab"></div>
+  if (sheet.open) sheet.close('cancel');
+  const run = sheetDone.then(() => new Promise((resolve) => {
+    sheet.innerHTML = `<form class="sheet-inner" method="dialog"><div class="sheet-grab"></div>${inner}</form>`;
+    sheet.returnValue = '';
+    sheet.addEventListener('close', () => resolve(sheet.returnValue), { once: true });
+    sheet.showModal();
+    sheet.scrollTop = 0;
+  }));
+  sheetDone = run.catch(() => {});
+  return run;
+}
+function sheetActions(label, value, id = '') {
+  return `<div class="sheet-actions">
+        <button class="btn" type="button" data-action="sheet-cancel">Abbrechen</button>
+        <button class="btn primary" value="${value}" type="submit" ${id ? `id="${id}"` : ''}>${label}</button>
+      </div>`;
+}
+async function confirmSheet(title, text, okLabel) {
+  return (await openSheet(`<h2>${title}</h2><p>${text}</p>${sheetActions(okLabel, 'yes')}`)) === 'yes';
+}
+
+async function openSaveSheet() {
+  const style = currentStyle();
+  const suggestion = `${style.name} ${hoursText(state.totalHours)}, ${state.hydration} %`;
+  const result = await openSheet(`
       <h2>Rezept speichern</h2>
       <p>${state.count} × ${style.name}, ${YEASTS[state.yeast].name}, ${hoursLong(state.totalHours)}</p>
-      <input class="text-input" id="recipe-name" maxlength="60" value="${esc(suggestion)}" aria-label="Name">
-      <div class="sheet-actions">
-        <button class="btn" type="button" data-action="sheet-cancel">Abbrechen</button>
-        <button class="btn primary" value="save" type="submit">Speichern</button>
-      </div>
-    </form>`;
-  sheet.returnValue = ''; // sonst bleibt der Wert vom letzten Mal stehen, und Esc oder die Zurück-Geste würde ihn wiederverwenden
-  sheet.showModal();
-  sheet.addEventListener('close', function onClose() {
-    sheet.removeEventListener('close', onClose);
-    if (sheet.returnValue !== 'save') return;
-    const name = ($('#recipe-name').value || suggestion).trim();
-    const recipes = load(RECIPES_KEY, []);
-    const copy = JSON.parse(JSON.stringify(state));
-    copy.done = {}; copy.bakeAt = null;
-    recipes.unshift({ id: Date.now().toString(36), name, state: copy, created: Date.now() });
-    if (save(RECIPES_KEY, recipes)) toast('Gespeichert ♥');
-    else toast('Speicher voll – bitte alte Tagebuch-Einträge oder Fotos löschen');
-    if (currentView === 'rezepte') renderRezepte();
-  });
+      <label class="field-label" for="recipe-name">Name</label>
+      <input class="text-input" id="recipe-name" maxlength="60" value="${esc(suggestion)}" autocomplete="off">
+      ${sheetActions('Speichern', 'save')}`);
+  if (result !== 'save') return;
+  const name = ($('#recipe-name').value || '').trim() || suggestion;
+  const recipes = load(RECIPES_KEY, []);
+  const copy = JSON.parse(JSON.stringify(state));
+  copy.done = {}; copy.bakeAt = null;
+  recipes.unshift({ id: Date.now().toString(36), name, state: copy, created: Date.now() });
+  toast(save(RECIPES_KEY, recipes) ? 'Rezept gespeichert' : 'Speicher voll. Bitte lösche alte Einträge oder Fotos.');
+  if (currentView === 'rezepte') renderRezepte();
 }
 
-function confirmSheet(title, text, okLabel) {
-  return new Promise((resolve) => {
-    const sheet = $('#sheet');
-    sheet.innerHTML = `
-      <form class="sheet-inner" method="dialog">
-        <div class="sheet-grab"></div>
-        <h2>${title}</h2><p>${text}</p>
-        <div class="sheet-actions">
-          <button class="btn" type="button" data-action="sheet-cancel">Abbrechen</button>
-          <button class="btn primary" value="yes" type="submit">${okLabel}</button>
+function openSettings() {
+  const pref = window.impastoTheme.get();
+  const standalone = navigator.standalone === true || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+  return openSheet(`
+      <h2>Einstellungen</h2>
+      <div class="settings-block">
+        <div class="field-label">Aussehen</div>
+        <div class="seg" role="radiogroup" aria-label="Aussehen">
+          ${[['auto', 'Automatisch'], ['light', 'Hell'], ['dark', 'Dunkel']].map(([v, n]) => `<button type="button" role="radio" aria-checked="${v === pref}" class="${v === pref ? 'active' : ''}" data-action="theme" data-v="${v}">${n}</button>`).join('')}
         </div>
-      </form>`;
-    sheet.returnValue = ''; // siehe openSaveSheet
-    sheet.showModal();
-    sheet.addEventListener('close', function c() { sheet.removeEventListener('close', c); resolve(sheet.returnValue === 'yes'); });
-  });
+      </div>
+      ${standalone ? '' : `<div class="settings-block"><div class="field-label">Als App aufs Handy</div><p>iPhone: in Safari auf „Teilen“ und dann „Zum Home-Bildschirm“. Android: im Chrome-Menü auf „App installieren“.</p></div>`}
+      <div class="settings-block">
+        <div class="field-label">Deine Daten</div>
+        <p>Rezepte und Tagebuch liegen nur auf diesem Gerät.</p>
+        <div class="plan-tools">
+          <button class="btn" type="button" data-action="backup-export">${ICONS.share}Sichern</button>
+          <button class="btn" type="button" data-action="backup-import">${ICONS.open}Einlesen</button>
+        </div>
+      </div>
+      <div class="settings-block">
+        <button class="btn block ghost" type="button" data-action="reset-all">${ICONS.reset}Rechner zurücksetzen</button>
+      </div>
+      <div class="settings-foot"><a href="rechtliches.html">Info, Rechtliches, Datenschutz</a><span>Version ${APP_VERSION}</span></div>
+      <button class="btn block" type="button" data-action="sheet-cancel">Schließen</button>`);
 }
+// Aktionen aus dem Einstellungsblatt heraus: erst schließen, dann ausführen.
+function closeSheet() { const sh = $('#sheet'); if (sh.open) sh.close('cancel'); }
 
 // ============================================================
 // Navigation & Ereignisse
 // ============================================================
-function showView(name) {
+const scrollPos = {}; // gemerkte Scrollposition je Ansicht
+function showView(name, keepScroll = false) {
+  scrollPos[currentView] = window.scrollY;
   currentView = name;
+  if (name !== 'bestellung') guestMenu = null;
+  document.body.classList.toggle('guest', !!guestMenu);
   $$('.view').forEach((v) => { v.classList.toggle('active', v.id === 'view-' + name); v.hidden = v.id !== 'view-' + name; });
+  const tab = name === 'bestellung' ? 'rezepte' : name;
   $$('.tab').forEach((t) => {
-    t.classList.toggle('active', t.dataset.view === name);
-    if (t.dataset.view === name) t.setAttribute('aria-current', 'page'); else t.removeAttribute('aria-current');
+    t.classList.toggle('active', t.dataset.view === tab);
+    if (t.dataset.view === tab) t.setAttribute('aria-current', 'page'); else t.removeAttribute('aria-current');
   });
   const subs = { rechner: 'Pizzateig-Rechner', plan: 'Backplan', wissen: 'Wissen', rezepte: 'Meine Rezepte', tagebuch: 'Backtagebuch', bestellung: 'Pizza-Bestellung' };
   $('#topbar-sub').textContent = subs[name];
@@ -2303,7 +2556,9 @@ function showView(name) {
   if (name === 'rezepte') renderRezepte();
   if (name === 'tagebuch') renderTagebuch();
   if (name === 'bestellung') renderBestellung();
-  window.scrollTo({ top: 0 });
+  keepUnits($('#view-' + name));
+  window.scrollTo({ top: keepScroll ? scrollPos[name] || 0 : 0 });
+  placeLivebar();
 }
 
 let toastTimer;
@@ -2312,16 +2567,15 @@ function toast(msg) {
   t.textContent = msg;
   t.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
 }
 
 let ovenMemory = null; // Ofeneinstellung vor dem Wechsel zu Lahmacun
-function applyStyle(id) {
-  const keep = { count: state.count, yeast: state.yeast, roomTemp: state.roomTemp, fridgeTemp: state.fridgeTemp, ovenId: state.ovenId, ovenTemp: state.ovenTemp, kneading: state.kneading, temperHours: state.temperHours, autolyse: state.autolyse, waste: state.waste, bakeAt: state.bakeAt, bakeAtAuto: state.bakeAtAuto };
-  const prevShape = currentStyle().shape;
-  if (styleById(id).shape !== prevShape) delete keep.count;
+function styleState(id) {
+  const keep = { count: state.count, yeast: state.yeast, roomTemp: state.roomTemp, fridgeTemp: state.fridgeTemp, ovenId: state.ovenId, ovenTemp: state.ovenTemp, kneading: state.kneading, temperHours: state.temperHours, autolyse: state.autolyse, waste: state.waste, bakeAt: state.bakeAt, bakeAtAuto: state.bakeAtAuto, planLead: state.planLead };
+  if (styleById(id).shape !== currentStyle().shape) delete keep.count;
   // Lahmacun: das Rezept ergibt 8 dünne Fladen (und kommt vom Haushaltsofen, deshalb kein höherer Ofen als Vorgabe).
-  const wasLahm = currentStyle().id === 'lahmacun';
+  const wasLahm = state.styleId === 'lahmacun';
   if (id === 'lahmacun') {
     if (!wasLahm) ovenMemory = { ovenId: state.ovenId, ovenTemp: state.ovenTemp };
     keep.count = 8; keep.ovenTemp = 250; keep.ovenId = 'stone';
@@ -2329,7 +2583,22 @@ function applyStyle(id) {
     delete keep.count;
     if (ovenMemory) { keep.ovenTemp = ovenMemory.ovenTemp; keep.ovenId = ovenMemory.ovenId; }
   }
-  state = styleDefaults(styleById(id), keep);
+  return styleDefaults(styleById(id), keep);
+}
+// Neue Einstellungen übernehmen. Der Merker für die Raumzeit gehört zum alten Teig.
+function replaceState(next) {
+  state = next; roomKeep = null; weighed.clear(); persist();
+}
+// Läuft gerade ein Backplan mit Haken, nicht aus Versehen überschreiben.
+async function guardPlan() {
+  if (!planStarted() || new Date(state.bakeAt).getTime() + 6 * 3600000 < Date.now()) return true;
+  if (!planFocus(buildSteps(compute())).step) return true; // alles abgehakt, es gibt nichts zu verlieren
+  return confirmSheet('Laufenden Plan verlassen?', `Du bist mitten im Backplan für ${currentStyle().name}. Deine Haken gehen dabei verloren.`, 'Verlassen');
+}
+async function applyStyle(id) {
+  if (!await guardPlan()) return;
+  replaceState(styleState(id));
+  heroSwap = true;
   const y = window.scrollY;
   renderRechner();
   window.scrollTo({ top: y });
@@ -2339,16 +2608,16 @@ document.addEventListener('input', (e) => {
   const el = e.target;
   if (el && el.id === 'conv-flour') { convFlour = el.value; updateConverter(compute()); return; }
   if (el && el.id === 'conv-guests') { convGuests = el.value; updateGuests(); return; }
+  if (el && el.id === 'faq-q') {
+    const q = el.value.trim().toLowerCase();
+    let hits = 0;
+    $$('.faq details').forEach((d) => { const on = d.textContent.toLowerCase().includes(q); d.hidden = !on; if (on) hits++; });
+    $('.faq').hidden = !hits; $('#faq-none').hidden = !!hits;
+    return;
+  }
   if (el.matches('input[type=range][data-key]')) {
-    const key = el.dataset.key;
-    const def = fieldDef(key);
-    let v = Number(el.value);
-    if (def.steps) v = def.steps[v];
-    if (key === 'ballWeight') { state.ballAuto = false; state.ballWeight = v; }
-    else state[key] = v;
-    if (key === 'totalHours') state.fridgeHours = Math.min(state.fridgeHours, fieldDef('fridgeHours').max);
-    if (key === 'ovenTemp') syncOvenId(v);
-    refreshDynamic(key);
+    const key = el.dataset.key, def = fieldDef(key);
+    setField(key, def.steps ? def.steps[Number(el.value)] : Number(el.value), key);
   }
   if (el.matches('[data-conv]')) {
     const val = parseFloat(el.value.replace(',', '.'));
@@ -2367,14 +2636,46 @@ document.addEventListener('change', (e) => {
 });
 
 document.addEventListener('toggle', (e) => {
-  if (e.target.matches && e.target.matches('details[data-adv]')) state._advOpen = e.target.open;
+  if (e.target.matches && e.target.matches('details[data-adv]')) advOpen[e.target.dataset.adv] = e.target.open;
 }, true);
 
 document.addEventListener('click', async (e) => {
   const t = e.target.closest('button, [data-style]');
   if (!t) return;
 
-  if (t.matches('.tab')) { showView(t.dataset.view); return; }
+  if (t.matches('.tab')) {
+    // Aktiver Reiter: nach oben scrollen. Anderer Reiter: dort weitermachen, wo man war.
+    if (t.dataset.view === currentView) window.scrollTo({ top: 0, behavior: 'smooth' });
+    else showView(t.dataset.view, true);
+    return;
+  }
+  if (t.dataset.nudge) { nudgeField(t.dataset.nudge, Number(t.dataset.dir)); return; }
+  if (t.dataset.weigh) {
+    const k = t.dataset.weigh;
+    if (weighed.has(k)) weighed.delete(k); else weighed.add(k);
+    t.classList.toggle('weighed', weighed.has(k)); t.setAttribute('aria-pressed', weighed.has(k));
+    return;
+  }
+  if (t.dataset.gare) {
+    const [h, f] = t.dataset.gare.split('|').map(Number);
+    roomKeep = null; state.totalHours = h; state.fridgeHours = presetFridge(h, f);
+    refreshDynamic();
+    return;
+  }
+  if (t.dataset.shop) {
+    const k = 'shop|' + t.dataset.shop;
+    if (state.done[k]) delete state.done[k]; else state.done[k] = 1;
+    persist();
+    t.classList.toggle('got', !!state.done[k]); t.setAttribute('aria-pressed', !!state.done[k]);
+    return;
+  }
+  if (t.dataset.starter) {
+    const x = STARTERS[Number(t.dataset.starter)];
+    if (!await guardPlan()) return;
+    replaceState(Object.assign(styleState(x.styleId), x.set));
+    heroSwap = true; showView('rechner'); toast(`„${x.name}“ ist eingestellt`);
+    return;
+  }
   if (t.dataset.style) { if (t.dataset.style !== state.styleId) applyStyle(t.dataset.style); return; }
   if (t.dataset.oven) {
     const o = OVENS.find((x) => x.id === t.dataset.oven);
@@ -2387,6 +2688,7 @@ document.addEventListener('click', async (e) => {
     const key = t.dataset.set, val = t.dataset.value;
     const prevTemper = temperFor();
     state[key] = key === 'temperHours' ? Number(val) : (key === 'autolyse' || key === 'ballsLate') ? val === '1' : val;
+    if (key === 'temperHours') roomKeep = null;
     if (key === 'temperHours' && state.fridgeHours > 0) {
       // Gesamtzeit und Zeit vor dem Kühlschrank bleiben gleich: die gewonnene oder verlorene Zeit geht in den Kühlschrank.
       state.fridgeHours = Math.max(1, Math.min(fieldDef('fridgeHours').max, state.fridgeHours + prevTemper - temperFor()));
@@ -2405,6 +2707,7 @@ document.addEventListener('click', async (e) => {
   if (t.dataset.apply) {
     const applied = JSON.parse(t.dataset.apply);
     Object.assign(state, applied);
+    if (applied.fridgeHours != null) roomKeep = null;
     if (applied.ovenTemp) syncOvenId(applied.ovenTemp);
     toast('Übernommen');
     refreshDynamic();
@@ -2414,18 +2717,18 @@ document.addEventListener('click', async (e) => {
   if (t.dataset.when) { state.bakeAt = t.dataset.when; state.bakeAtAuto = false; persist(); renderPlan(); return; }
   if (t.dataset.load) {
     const rc = load(RECIPES_KEY, []).find((x) => x.id === t.dataset.load);
-    if (rc) { state = Object.assign(styleDefaults(styleById(rc.state.styleId)), rc.state, { done: {}, bakeAt: null }); persist(); toast('„' + rc.name + '“ geladen'); showView('rechner'); }
+    if (rc && await guardPlan()) { replaceState(Object.assign(styleDefaults(styleById(rc.state.styleId)), rc.state, { done: {}, bakeAt: null, bakeAtAuto: false })); toast('„' + rc.name + '“ geladen'); showView('rechner'); }
     return;
   }
   if (t.dataset.dload) {
     const en = load(DIARY_KEY, []).find((x) => x.id === t.dataset.dload);
-    if (en && en.state) { state = Object.assign(styleDefaults(styleById(en.state.styleId)), en.state, { done: {}, bakeAt: null }); persist(); toast('Einstellungen geladen'); showView('rechner'); }
+    if (en && en.state && await guardPlan()) { replaceState(Object.assign(styleDefaults(styleById(en.state.styleId)), en.state, { done: {}, bakeAt: null, bakeAtAuto: false })); toast('Einstellungen geladen'); showView('rechner'); }
     return;
   }
   if (t.dataset.ddel) {
     const list = load(DIARY_KEY, []);
     const en = list.find((x) => x.id === t.dataset.ddel);
-    if (en && await confirmSheet('Eintrag löschen?', 'Der Eintrag vom ' + diaryDateText(en.date) + ' wird von diesem Gerät entfernt.', 'Löschen')) {
+    if (en && await confirmSheet('Eintrag löschen?', 'Der Eintrag ' + (en.date ? 'vom ' + diaryDateText(en.date) + ' ' : '') + 'wird von diesem Gerät entfernt.', 'Löschen')) {
       saveDiary(list.filter((x) => x.id !== en.id));
       renderTagebuch();
     }
@@ -2446,42 +2749,79 @@ document.addEventListener('click', async (e) => {
     case 'count+': state.count = Math.min(40, state.count + 1); refreshDynamic(); break;
     case 'ball-auto': state.ballAuto = true; refreshDynamic(); break;
     case 'goto-plan': showView('plan'); break;
+    case 'goto-rezepte': showView('rezepte', true); break;
+    case 'home': if (guestMenu) break; if (currentView === 'rechner') window.scrollTo({ top: 0, behavior: 'smooth' }); else showView('rechner'); break;
+    case 'goto-result': $('#result').scrollIntoView({ behavior: 'smooth', block: 'start' }); break;
+    case 'settings': openSettings(); break;
+    case 'theme':
+      window.impastoTheme.set(t.dataset.v);
+      $$('[data-action="theme"]').forEach((b) => { const on = b === t; b.classList.toggle('active', on); b.setAttribute('aria-checked', on); });
+      break;
+    case 'steps-all': {
+      const steps = buildSteps(compute());
+      const all = steps.every((x) => planOpen.has(x.id));
+      planOpen.clear(); if (!all) steps.forEach((x) => planOpen.add(x.id));
+      renderPlan(); break;
+    }
+    case 'step-toggle': {
+      const id = t.dataset.id, open = !planOpen.has(id);
+      if (open) planOpen.add(id); else planOpen.delete(id);
+      t.setAttribute('aria-expanded', open); $('.step-more', t.closest('.step')).hidden = !open;
+      break;
+    }
+    case 'next-show': {
+      const el = $(`.step[data-step="${t.dataset.id}"]`);
+      if (!el) break;
+      planOpen.add(t.dataset.id); $('.step-more', el).hidden = false; $('.step-toggle', el).setAttribute('aria-expanded', true);
+      window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - $('#topbar').offsetHeight - 12, behavior: 'smooth' });
+      break;
+    }
     case 'open-orders': case 'ord-toggle': case 'ord-additem': case 'ord-sharemenu': case 'ord-done': case 'ord-del': case 'ord-clear': case 'ord-tocalc': case 'ord-import': case 'ord-manual': case 'ord-inc': case 'ord-dec': case 'ord-send': case 'ord-leave': orderAction(t.dataset.action, t); break;
-    case 'sheet-cancel': { const sh = $('#sheet'); if (sh.open) sh.close('cancel'); break; }
+    case 'sheet-cancel': closeSheet(); break;
     case 'diary-new': openDiarySheet(); break;
     case 'conv-full': state.count = Math.min(40, Math.max(1, Number(t.dataset.n))); state.ballAuto = false; state.ballWeight = Number(t.dataset.w); refreshDynamic(); toast('Menge angepasst'); break;
     case 'conv-apply': state.count = Math.min(40, Math.max(1, Number(t.dataset.n))); refreshDynamic(); toast('Anzahl angepasst'); break;
-    case 'backup-export': exportBackup(); break;
-    case 'backup-import': { const f = $('#backup-file'); if (f) f.click(); break; }
+    case 'backup-export': closeSheet(); exportBackup(); break;
+    case 'backup-import': closeSheet(); $('#backup-file').click(); break;
     case 'diary-rate': {
       const n = Number(t.dataset.n);
       if (diaryDraft) diaryDraft.rating = n;
       $$('.rate-star').forEach((b) => { const on = Number(b.dataset.n) <= n; b.classList.toggle('on', on); b.setAttribute('aria-checked', Number(b.dataset.n) === n); });
       break;
     }
-    case 'share': shareText(recipeText(), 'Pizzateig-Rezept'); break;
+    case 'share': shareText(recipeText() + '\n\nIn der App öffnen: ' + recipeLink(), 'Pizzateig-Rezept'); break;
     case 'share-shopping': {
-      const items = $$('li', t.closest('.shopping') || document).map((li) => '• ' + li.children[0].textContent + ': ' + li.children[1].textContent);
-      shareText('🛒 Pizza-Einkauf\n' + items.join('\n'), 'Einkaufsliste');
+      // Nur teilen, was noch fehlt (ist alles abgehakt, die ganze Liste).
+      const all = shoppingItems(compute()), open = all.filter(([a]) => !state.done['shop|' + a]);
+      shareText('🛒 Pizza-Einkauf\n' + (open.length ? open : all).map(([a, b]) => `• ${a}: ${b}`).join('\n'), 'Einkaufsliste');
       break;
     }
     case 'ics': exportIcs(); break;
-    case 'reset-done': state.done = {}; persist(); renderPlan(); toast('Häkchen zurückgesetzt'); break;
+    case 'reset-done':
+      if (Object.keys(state.done).length && await confirmSheet('Haken löschen?', 'Alle Haken im Backplan und in der Einkaufsliste werden entfernt.', 'Löschen')) { state.done = {}; planOpenFor = ''; persist(); renderPlan(); }
+      break;
     case 'cookmode': setCookMode(!cookMode); break;
     case 'toggle-done': {
-      const k = planKey() + t.dataset.id;
-      if (state.done[k]) delete state.done[k]; else state.done[k] = 1;
+      const id = t.dataset.id, k = planKey() + id;
+      if (state.done[k]) { delete state.done[k]; planOpen.add(id); }
+      else {
+        state.done[k] = 1; planOpen.delete(id);
+        const next = planFocus(buildSteps(compute())).step;
+        if (next) planOpen.add(next.id);
+      }
       persist();
-      t.closest('.step').classList.toggle('done', !!state.done[k]);
-      t.closest('.step').classList.remove('now');
-      t.setAttribute('aria-pressed', !!state.done[k]);
+      // Neu zeichnen, ohne dass der angetippte Schritt unter dem Finger wegspringt.
+      const sel = t.closest('.step') ? `.step[data-step="${id}"]` : '#next-card';
+      const before = $(sel) ? $(sel).getBoundingClientRect().top : 0;
+      renderPlan();
+      if ($(sel)) window.scrollBy(0, $(sel).getBoundingClientRect().top - before);
       break;
     }
-    case 'timer': toggleTimer(t.dataset.id, Number(t.dataset.sec)); break;
+    case 'timer': toggleTimer(t.dataset.id, Number(t.dataset.sec), t.dataset.label); break;
     case 'intro-hide': save(INTRO_KEY, true); renderRechner(); break;
     case 'reset-all': {
-      const ok = await confirmSheet('Alles zurücksetzen?', 'Alle Einstellungen gehen auf den Standard zurück. Gespeicherte Rezepte bleiben erhalten.', 'Zurücksetzen');
-      if (ok) { state = styleDefaults(STYLES[0]); persist(); showView('rechner'); toast('Zurückgesetzt'); }
+      const ok = await confirmSheet('Rechner zurücksetzen?', 'Alle Einstellungen im Rechner und die Haken im Backplan gehen auf den Standard zurück. Rezepte, Tagebuch und Bestellungen bleiben.', 'Zurücksetzen');
+      if (ok) { replaceState(styleDefaults(STYLES[0])); showView('rechner'); toast('Zurückgesetzt'); }
       break;
     }
     case 'save': case 'btn-save': openSaveSheet(); break;
@@ -2494,8 +2834,9 @@ $('#sheet').addEventListener('click', (e) => { if (e.target.id === 'sheet') e.ta
 // ============================================================
 // Start
 // ============================================================
+$('#brand-mark').innerHTML = styleArt('napoletana');
 renderRechner();
-
+updateTimerButtons();
 handleHash();
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
